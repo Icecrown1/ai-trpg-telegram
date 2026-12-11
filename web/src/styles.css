@@ -13,6 +13,18 @@
 
 html, body, #root { height: 100%; }
 
+/* Безопасные зоны: вырез камеры и системные полосы. env() — браузеры и iOS; --safe-area-inset-*
+   подставляет Capacitor на Android, где WebView старых версий env() не сообщает. */
+:root {
+  --inset-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --inset-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+  --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --inset-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+}
+/* в приложении текст не выделяется долгим нажатием и нет синей вспышки при касании */
+html.native body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html.native input, html.native textarea { -webkit-user-select: text; user-select: text; }
+
 body {
   background: var(--bg);
   color: var(--amber);
@@ -86,7 +98,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 12px calc(14px + env(safe-area-inset-bottom));
+  padding: calc(14px + var(--inset-top)) calc(12px + var(--inset-right))
+    calc(14px + var(--inset-bottom)) calc(12px + var(--inset-left));
   max-width: 640px;
   width: 100%;
   margin: 0 auto;
@@ -271,7 +284,7 @@ input::placeholder { color: var(--amber-faint); }
   text-align: center;
   font-size: 10px;
   color: var(--amber-faint);
-  padding: 2px 0 calc(4px + env(safe-area-inset-bottom));
+  padding: 2px 0 4px;
 }
 
 /* --- Scene art --- */

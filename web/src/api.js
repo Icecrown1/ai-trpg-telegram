@@ -1,4 +1,11 @@
+import { isNative, nativeHaptic } from './platform.js'
+
 const tg = window.Telegram?.WebApp
+
+// Адрес сервера. В Telegram и браузере клиент лежит на том же домене, что и API, — пусто.
+// В Android-приложении страница открыта с https://localhost, поэтому адрес абсолютный
+// (задаётся при сборке: VITE_API_BASE=https://kar-mord.replit.app).
+export const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
 
 export function initTelegram() {
   if (!tg) return
@@ -23,7 +30,7 @@ async function ensureToken() {
   if (have) return have
   // первые запросы идут параллельно — гостевой аккаунт создаётся один раз на всех
   guestPromise ||= (async () => {
-    const res = await fetch('/api/auth/guest', { method: 'POST' })
+    const res = await fetch(`${API_BASE}/api/auth/guest`, { method: 'POST' })
     let body = {}
     try { body = await res.json() } catch { /* пусто */ }
     if (!res.ok) throw new Error(body.detail || `Вход не удался (${res.status})`)
@@ -39,7 +46,7 @@ async function authHeaders() {
 }
 
 async function req(path, options = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -91,5 +98,6 @@ export const api = {
 }
 
 export function haptic(type = 'light') {
-  tg?.HapticFeedback?.impactOccurred?.(type)
+  if (isNative) nativeHaptic(type)
+  else tg?.HapticFeedback?.impactOccurred?.(type)
 }

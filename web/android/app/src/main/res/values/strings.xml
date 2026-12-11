@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Last King</string>
+    <string name="title_activity_main">The Last King</string>
+    <string name="package_name">io.github.icecrown1.thelastking</string>
+    <string name="custom_url_scheme">io.github.icecrown1.thelastking</string>
+</resources>

@@ -61,6 +61,24 @@ cd web && npm install && npm run dev
 `ALLOW_DEV_AUTH=1` позволяет тестировать в обычном браузере без Telegram —
 никогда не включать в проде.
 
+## Android-приложение
+
+Тот же клиент, упакованный Capacitor (`web/android`). Сервер не меняется: приложение ходит
+в него по абсолютному адресу.
+
+- **Готовый APK:** GitHub → Actions → «Android APK» → последний запуск → Artifacts.
+  Сборка идёт сама на каждый пуш в `main`, затрагивающий `web/`, и вручную (Run workflow).
+- **Адрес сервера:** переменная репозитория `TLK_API_BASE` (Settings → Secrets and
+  variables → Actions → Variables). По умолчанию `https://kar-mord.replit.app`.
+- **Локально** (нужны JDK 21 и Android Studio):
+  ```bash
+  cd web
+  VITE_API_BASE=https://kar-mord.replit.app npm run build
+  npx cap sync android
+  npx cap open android      # или: cd android && ./gradlew assembleDebug
+  ```
+- Иконка и заставка: `python tools/android_icons.py` (нужен Pillow).
+
 ## Экономика хода
 
 Дефолт — Haiku 4.5, статичный системный промпт и библия мира лежат в prompt cache

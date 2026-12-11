@@ -1,0 +1,16 @@
+{
+  "appId": "io.github.icecrown1.thelastking",
+  "appName": "The Last King",
+  "webDir": "dist",
+  "backgroundColor": "#0a0602",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
+  }
+}
