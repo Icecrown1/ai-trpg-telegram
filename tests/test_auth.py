@@ -7,19 +7,10 @@ import hashlib
 import hmac
 import json
 import os
-import tempfile
 import time
 from urllib.parse import urlencode
 
-_db = os.path.join(tempfile.mkdtemp(), "test.db")
-os.environ.update({
-    "DATABASE_URL": f"sqlite:///{_db}",
-    "AUTH_SECRET": "test-secret-" + "x" * 40,
-    "ALLOW_DEV_AUTH": "0",
-    "GOOGLE_CLIENT_IDS": "test-client.apps.googleusercontent.com",
-    "TELEGRAM_BOT_TOKEN": "123456:TEST",
-    "GUESTS_PER_IP_HOUR": "5",
-})
+# окружение (тестовая база, секреты) задаёт tests/conftest.py до импорта сервера
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

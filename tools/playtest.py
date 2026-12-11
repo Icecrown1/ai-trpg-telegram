@@ -30,7 +30,6 @@ DB_FILE = ROOT / "playtest.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{DB_FILE}"
 os.environ["ALLOW_DEV_AUTH"] = "1"
 os.environ["RUNS_PER_WINDOW"] = "999"
-os.environ["FREE_TURNS_PER_DAY"] = "100000"
 
 if DB_FILE.exists():
     DB_FILE.unlink()

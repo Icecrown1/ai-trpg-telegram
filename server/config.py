@@ -33,7 +33,10 @@ RUNS_PER_WINDOW = int(os.getenv("RUNS_PER_WINDOW", "2"))
 RUN_WINDOW_HOURS = int(os.getenv("RUN_WINDOW_HOURS", "6"))
 
 # --- Game limits / economics ---
-FREE_TURNS_PER_DAY = int(os.getenv("FREE_TURNS_PER_DAY", "30"))
+# Ходы не лимитируются по дням (начатый забег всегда доигрывается). Длина забега ограничена
+# факелом: после MAX_TURNS_PER_RUN ходов искатель выходит наружу и теряет половину рюкзака.
+MAX_TURNS_PER_RUN = int(os.getenv("MAX_TURNS_PER_RUN", "60"))
+TORCH_WARN_TURNS = int(os.getenv("TORCH_WARN_TURNS", "10"))
 CONTEXT_RECENT_TURNS = int(os.getenv("CONTEXT_RECENT_TURNS", "10"))
 SUMMARIZE_EVERY = int(os.getenv("SUMMARIZE_EVERY", "12"))
 MAX_TOKENS_TURN = int(os.getenv("MAX_TOKENS_TURN", "2000"))

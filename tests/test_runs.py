@@ -1,0 +1,95 @@
+"""Фаза 0.2: нет дневного лимита ходов, длина забега ограничена факелом.
+
+Мастер (нейросеть) подменён заглушкой: проверяются только серверные правила.
+"""
+import pytest
+from fastapi.testclient import TestClient
+
+from server.config import MAX_TURNS_PER_RUN, TORCH_WARN_TURNS
+from server.game import master, torch
+from server.main import app
+from server.routers import auth as auth_router
+
+client = TestClient(app)
+NEW_SEEKER = {"name": "Тестер", "race": "dwarf", "class": "fighter", "dungeon": "kar_mord"}
+
+
+def _scene(delta=None, **extra):
+    return {"narration": "Камень и тьма.", "suggested_actions": ["Идти дальше"], "rolls": [],
+            "state_delta": delta or {}, "scene_art": None, **extra}
+
+
+@pytest.fixture
+def h(monkeypatch):
+    auth_router._guest_stamps.clear()
+    token = client.post("/api/auth/guest").json()["token"]
+    monkeypatch.setattr(master, "opening_scene", lambda *a, **k: _scene())
+    monkeypatch.setattr(master, "summarize", lambda old, turns: old + " …")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_torch_math():
+    assert torch.turns_left(0) == MAX_TURNS_PER_RUN
+    assert not torch.is_last_turn(MAX_TURNS_PER_RUN - 2)
+    assert torch.is_last_turn(MAX_TURNS_PER_RUN - 1)
+    assert torch.master_note(1) == ""
+    assert "осталось" in torch.master_note(MAX_TURNS_PER_RUN - TORCH_WARN_TURNS)
+    st = {"backpack": {"capacity": 12, "res": {"stone": 5, "iron": 1, "wood": 4}}}
+    torch.force_exit(st)
+    assert st["backpack"]["res"] == {"stone": 2, "wood": 2}
+
+
+def test_run_outlasts_old_daily_limit_and_torch_forces_exit(h, monkeypatch):
+    seen_inputs = []
+
+    def fake_turn(state, summary, recent, player_input, dungeon_id=None):
+        seen_inputs.append(player_input)
+        return _scene({"resources_add": {"stone": 2}})
+
+    monkeypatch.setattr(master, "run_turn", fake_turn)
+    r = client.post("/api/run/new", json=NEW_SEEKER, headers=h)
+    assert r.status_code == 200, r.text
+    run_id = r.json()["run_id"]
+
+    status, last = "active", None
+    for _ in range(MAX_TURNS_PER_RUN + 5):  # больше старых 30 ходов в день
+        r = client.post(f"/api/run/{run_id}/turn", json={"text": "копать камень"}, headers=h)
+        assert r.status_code == 200, r.text
+        status, last = r.json()["status"], r.json()["last"]
+        if status != "active":
+            break
+
+    assert status == "extracted"
+    assert len(seen_inputs) == MAX_TURNS_PER_RUN - 1  # вступление — первый ход
+    assert "Факел гаснет" in last["narration"]
+    assert any("факел догорает" in t for t in seen_inputs)
+    assert "факел гаснет В ЭТОМ ходу" in seen_inputs[-1]
+    # рюкзак 12 слотов × 3 = 36 камня, наружу дошла половина
+    city = client.get("/api/city", headers=h).json()
+    assert city["resources"].get("stone") == 18
+
+
+def test_extraction_before_torch_keeps_whole_pack(h, monkeypatch):
+    monkeypatch.setattr(master, "run_turn", lambda *a, **k: _scene({"resources_add": {"stone": 2}}))
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    for _ in range(3):
+        client.post(f"/api/run/{run_id}/turn", json={"text": "копать"}, headers=h)
+    monkeypatch.setattr(master, "run_turn", lambda *a, **k: _scene(extracted=True))
+    r = client.post(f"/api/run/{run_id}/turn", json={"text": "к вратам"}, headers=h)
+    assert r.json()["status"] == "extracted"
+    assert "Факел" not in r.json()["last"]["narration"]
+    assert client.get("/api/city", headers=h).json()["resources"].get("stone") == 6
+
+
+def test_failed_opening_does_not_burn_an_attempt(h, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("нейросеть недоступна")
+
+    monkeypatch.setattr(master, "opening_scene", broken)
+    for _ in range(3):  # попыток всего 2 за окно — сбои их не тратят
+        assert client.post("/api/run/new", json=NEW_SEEKER, headers=h).status_code == 502
+    me = client.get("/api/me", headers=h).json()
+    assert me["run"] is None
+    city = client.get("/api/city", headers=h).json()
+    assert city["runs_left"] == city["runs_per_window"]
+    assert all(s["status"] == "idle" for s in city["seekers"])
