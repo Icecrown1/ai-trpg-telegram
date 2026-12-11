@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import User, City, Seeker
-from ..telegram_auth import get_tg_user
+from ..auth import get_player
 from ..game.buildings import BUILDING_DEFS, seeker_slots, companion_slots
 from ..game.gear import GEAR, SLOTS as GEAR_SLOTS
 from ..game.magic import MAGIC
@@ -215,18 +215,18 @@ def city_payload(db: Session, city: City, user: User) -> dict:
 
 
 @router.get("")
-def get_city(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def get_city(player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         from sqlalchemy.exc import IntegrityError
-        user = User(tg_id=tg["id"], username=tg.get("username"), first_name=tg.get("first_name"))
+        user = User(tg_id=player["id"], username=player.get("username"), first_name=player.get("first_name"))
         db.add(user)
         try:
             db.commit()
             db.refresh(user)
         except IntegrityError:
             db.rollback()
-            user = db.query(User).filter(User.tg_id == tg["id"]).first()
+            user = db.query(User).filter(User.tg_id == player["id"]).first()
     city = get_or_create_city(db, user)
     payload = city_payload(db, city, user)
     payload["tavern_patrons"] = tavern_patrons(city, user)
@@ -238,8 +238,8 @@ class BuildIn(BaseModel):
 
 
 @router.post("/build")
-def build(body: BuildIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def build(body: BuildIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -276,8 +276,8 @@ class HireIn(BaseModel):
 
 
 @router.post("/hire")
-def hire(body: HireIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def hire(body: HireIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -307,8 +307,8 @@ class CraftIn(BaseModel):
 
 
 @router.post("/craft")
-def craft(body: CraftIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def craft(body: CraftIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -353,8 +353,8 @@ class EnchantIn(BaseModel):
 
 
 @router.post("/enchant")
-def enchant(body: EnchantIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def enchant(body: EnchantIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -387,9 +387,9 @@ def enchant(body: EnchantIn, tg=Depends(get_tg_user), db: Session = Depends(get_
 
 
 @router.post("/daily_claim")
-def daily_claim(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def daily_claim(player=Depends(get_player), db: Session = Depends(get_db)):
     from datetime import date
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -413,18 +413,18 @@ def daily_claim(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
 
 
 @router.post("/prologue_done")
-def prologue_done(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def prologue_done(player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         from sqlalchemy.exc import IntegrityError
-        user = User(tg_id=tg["id"], username=tg.get("username"), first_name=tg.get("first_name"))
+        user = User(tg_id=player["id"], username=player.get("username"), first_name=player.get("first_name"))
         db.add(user)
         try:
             db.commit()
             db.refresh(user)
         except IntegrityError:
             db.rollback()
-            user = db.query(User).filter(User.tg_id == tg["id"]).first()
+            user = db.query(User).filter(User.tg_id == player["id"]).first()
     city = get_or_create_city(db, user)
     city.flags = {**(city.flags or {}), "prologue_done": True}
     # фолбэк для «пропустить пролог»: город должен остаться играбельным
@@ -439,8 +439,8 @@ class DemolishIn(BaseModel):
 
 
 @router.post("/demolish")
-def demolish(body: DemolishIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+def demolish(body: DemolishIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -467,9 +467,9 @@ class RefineIn(BaseModel):
 
 
 @router.post("/refine")
-def refine(body: RefineIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def refine(body: RefineIn, player=Depends(get_player), db: Session = Depends(get_db)):
     """Переработка сырья в крафтовые материалы в здании нужного уровня."""
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)
@@ -506,10 +506,10 @@ class ChestIn(BaseModel):
 
 
 @router.post("/chest")
-def chest(body: ChestIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def chest(body: ChestIn, player=Depends(get_player), db: Session = Depends(get_db)):
     """Королевский сундук: снять с искателя вещь и положить на хранение, выдать обратно, переодеть."""
     from ..game import gear as G
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
         raise HTTPException(404, "Сначала зайди в игру")
     city = get_or_create_city(db, user)

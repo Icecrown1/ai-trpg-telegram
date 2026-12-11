@@ -8,12 +8,42 @@ export function initTelegram() {
   tg.setBackgroundColor?.('#0a0602')
 }
 
+// Вход: внутри Telegram — его подпись initData; вне Telegram (Android, браузер) — гостевой
+// токен сервера. Скрипт Telegram в браузере тоже создаёт WebApp, но с пустым initData.
+export const inTelegram = () => !!tg?.initData
+
+const TOKEN_KEY = 'tlk_token'
+let guestPromise = null
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY)
+export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t)
+
+async function ensureToken() {
+  const have = getToken()
+  if (have) return have
+  // первые запросы идут параллельно — гостевой аккаунт создаётся один раз на всех
+  guestPromise ||= (async () => {
+    const res = await fetch('/api/auth/guest', { method: 'POST' })
+    let body = {}
+    try { body = await res.json() } catch { /* пусто */ }
+    if (!res.ok) throw new Error(body.detail || `Вход не удался (${res.status})`)
+    setToken(body.token)
+    return body.token
+  })().finally(() => { guestPromise = null })
+  return guestPromise
+}
+
+async function authHeaders() {
+  if (inTelegram()) return { 'X-Telegram-Init-Data': tg.initData }
+  return { Authorization: `Bearer ${await ensureToken()}` }
+}
+
 async function req(path, options = {}) {
   const res = await fetch(path, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      'X-Telegram-Init-Data': tg?.initData || '',
+      ...(await authHeaders()),
       ...options.headers,
     },
   })
@@ -50,6 +80,14 @@ export const api = {
   refine: (recipe_id, times = 1) => req('/api/city/refine', { method: 'POST', body: JSON.stringify({ recipe_id, times }) }),
   pack: (runId, body) => req(`/api/run/${runId}/pack`, { method: 'POST', body: JSON.stringify(body) }),
   talent: (runId, talent_id) => req(`/api/run/${runId}/talent`, { method: 'POST', body: JSON.stringify({ talent_id }) }),
+  account: () => req('/api/auth/account'),
+  // idToken — от Google Sign-In (кнопка появится в фазе 1, Android). switched=true — это
+  // вход в другой, уже существующий аккаунт: клиенту нужно перезагрузить данные.
+  linkGoogle: async (id_token) => {
+    const r = await req('/api/auth/google', { method: 'POST', body: JSON.stringify({ id_token }) })
+    if (!inTelegram()) setToken(r.token)
+    return r
+  },
 }
 
 export function haptic(type = 'light') {

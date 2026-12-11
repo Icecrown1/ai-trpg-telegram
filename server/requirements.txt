@@ -5,3 +5,4 @@ anthropic>=0.40
 psycopg2-binary>=2.9
 pydantic>=2.6
 openai>=1.40
+google-auth[requests]>=2.20
