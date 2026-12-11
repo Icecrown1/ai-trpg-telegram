@@ -53,6 +53,8 @@ def test_kill_seen_by_server_and_extraction_credits_city(h, monkeypatch):
     ])
     assert r["status"] == "extracted"
     assert "выставлена на площади" in r["last"]["narration"]
+    assert r["trophy"] == "Пепельный Жрец"
+    assert r["gold_profit"] == 0  # дорожные 30 монет в казну не идут
     assert _trophy(h)
 
 

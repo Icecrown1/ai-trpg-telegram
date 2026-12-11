@@ -34,7 +34,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
           <span>ДРУЖИНА <b>{comps.length}/{city.companion_slots}</b></span>
           <span>ПОПЫТКИ <b>{city.runs_left}/{city.runs_per_window}</b></span>
         </div>
-        {city.trophies?.length > 0 && (
+        {!tutorial && city.trophies?.length > 0 && (
           <div className="trophies" title="Хозяева подземелий. Убей и вернись живым — голова встанет на площади">
             <span className="muted">ПАСТЫРИ ТЬМЫ</span>
             {city.trophies.map((t) => (
@@ -132,7 +132,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
             <div className="panel" key={p.name}>
               <span className="panel-title">{p.name}</span>
               <p className="muted">{p.bio}</p>
-              <button disabled={busy} onClick={() => onHire(p.name)}>
+              <button disabled={busy || (city.gold || 0) < p.price} onClick={() => onHire(p.name)}>
                 ▸ Нанять за {p.price} зол.
               </button>
             </div>

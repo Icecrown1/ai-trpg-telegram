@@ -1,6 +1,8 @@
 import SceneArt from './SceneArt.jsx'
 
-export default function DeathScreen({ run, onNewRun }) {
+const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : 'Ярус')
+
+export default function DeathScreen({ run, depthLabel, onNewRun }) {
   const s = run.state
   return (
     <div className="screen">
@@ -14,8 +16,8 @@ export default function DeathScreen({ run, onNewRun }) {
             <tbody>
               <tr><td>Герой</td><td>{s.name}</td></tr>
               <tr><td>Уровень</td><td>{s.level}</td></tr>
-              <tr><td>Ярус</td><td>{s.depth}</td></tr>
-              <tr><td>Золото</td><td>{s.gold}</td></tr>
+              <tr><td>{cap(depthLabel)}</td><td>{s.depth}</td></tr>
+              <tr><td>Золото (сгинуло)</td><td>{s.gold}</td></tr>
               <tr><td>Ходов в этом забеге</td><td>{run.turn_count}</td></tr>
             </tbody>
           </table>
@@ -35,7 +37,7 @@ const RES_RU = {
   ash_essence: 'Пепельная эссенция', soul_shard: 'Осколок души', living_gold: 'Живое золото',
 }
 
-export function ExtractScreen({ run, hauled, entryArt, onNewRun }) {
+export function ExtractScreen({ run, hauled, entryArt, depthLabel, onNewRun }) {
   const s = run.state
   const items = Object.entries(hauled || {})
   return (
@@ -43,6 +45,9 @@ export function ExtractScreen({ run, hauled, entryArt, onNewRun }) {
       <div className="death">
         <SceneArt tag={entryArt || 'gates'} />
         <h1 style={{ color: 'var(--amber)' }}>ТЫ ВЫБРАЛСЯ</h1>
+        {run.trophy && (
+          <p className="trophy-banner">☠ {run.trophy} повержен. Голова — на площади города.</p>
+        )}
         <div className="panel" style={{ width: '100%' }}>
           <span className="panel-title">Добыча уехала в город</span>
           {items.length === 0 && <p className="muted">Рюкзак был пуст. Зато жив.</p>}
@@ -52,8 +57,8 @@ export function ExtractScreen({ run, hauled, entryArt, onNewRun }) {
           <table className="stat-table" style={{ marginTop: 10 }}>
             <tbody>
               <tr><td>Герой</td><td>{s.name} · ур.{s.level}</td></tr>
-              <tr><td>Золото в казну</td><td>{s.gold}</td></tr>
-              <tr><td>Глубина</td><td>ярус {s.depth}</td></tr>
+              <tr><td>Золото в казну</td><td>{run.gold_profit ?? Math.max(0, s.gold - (s.start_gold ?? 30))}</td></tr>
+              <tr><td>Глубина</td><td>{(depthLabel || 'ярус').toLowerCase()} {s.depth}</td></tr>
             </tbody>
           </table>
         </div>

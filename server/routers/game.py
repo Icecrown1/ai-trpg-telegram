@@ -235,6 +235,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     run.state = new_state
     run.turn_count += 1
 
+    trophy = None  # имя хозяина подземелья, чья голова сегодня встала на площади
     if extracted:
         run.status = "extracted"
         user = run.user
@@ -271,6 +272,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         dungeon_id = run.dungeon or DEFAULT_DUNGEON
         if bosses.credited(new_state, dungeon_id) and not cflags.get(bosses.city_flag(dungeon_id)):
             cflags[bosses.city_flag(dungeon_id)] = True
+            trophy = bosses.boss_name(dungeon_id)
             heads = len(bosses.defeated(cflags))
             result["narration"] = (result.get("narration", "").rstrip() +
                 f"\n\n☠ Голова хозяина {get_dungeon(dungeon_id)['name']} выставлена на площади. "
@@ -323,6 +325,8 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     })
     if extracted:
         payload["hauled"] = (new_state.get("backpack") or {}).get("res", {})
+        payload["gold_profit"] = max(0, int(new_state.get("gold", 0)) - int(new_state.get("start_gold", 30)))
+        payload["trophy"] = trophy
         payload["city"] = _city_payload(_get_or_create_city(db, run.user))
     return payload
 

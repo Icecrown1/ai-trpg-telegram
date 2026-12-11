@@ -53,9 +53,26 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
 
   useEffect(() => { setShowActions(false) }, [log.length])
 
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' })
-  }, [log.length, busy])
+  // Новая запись: влезает целиком — показать её от начала до конца. Не влезает (телефон, бой,
+  // большой арт) — главное текст мастера: его начало вверху экрана, над ним краешек картинки.
+  // Повторяется, когда догружается картинка: до загрузки у неё нулевая высота.
+  const scrollToNewest = () => {
+    const el = logRef.current
+    if (!el) return
+    const bottom = el.scrollHeight - el.clientHeight
+    const entries = el.querySelectorAll('.log-entry')
+    const lastEntry = entries[entries.length - 1]
+    let top = bottom
+    if (!busy && lastEntry) {
+      const box = el.getBoundingClientRect().top
+      const entryTop = el.scrollTop + lastEntry.getBoundingClientRect().top - box - 8
+      const narr = lastEntry.querySelector('.log-narration')
+      const narrTop = narr ? el.scrollTop + narr.getBoundingClientRect().top - box : entryTop
+      top = entryTop >= bottom ? bottom : Math.min(bottom, Math.max(entryTop, narrTop - 120))
+    }
+    el.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+  }
+  useEffect(scrollToNewest, [log.length, busy])
 
   // show the dice overlay when a new turn arrives with rolls
   useEffect(() => {
@@ -76,7 +93,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
     <div className="screen">
       <div className="panel">
         <span className="panel-title">
-          {s.name} · {run.stateRaceName || s.race} {run.stateClassName || s.class} · ур.{s.level}
+          {s.name} · {meta?.races?.[s.race] || s.race} · {meta?.classes?.[s.class]?.name || s.class} · ур.{s.level}
         </span>
         <div className="stats">
           <span className={hpPct <= 25 ? 'low' : ''}>HP <b>{s.hp}/{s.max_hp}</b></span>
@@ -162,7 +179,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
           </div>
         )}
         {showInv && (
-          <div className="inv">
+          <div className="inv sheet">
             <div style={{ marginBottom: 6 }}>
               {WEAR.map((sl) => {
                 const it = s.equipment?.[sl]
@@ -247,7 +264,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
             {t.rolls?.length > 0 && (
               <div>{t.rolls.map((r, j) => <Roll r={r} key={j} />)}</div>
             )}
-            {t.scene_art && <SceneArt tag={t.scene_art} />}
+            {t.scene_art && <SceneArt tag={t.scene_art} onLoad={i === log.length - 1 ? scrollToNewest : undefined} />}
             <div className="log-narration">{t.narration}</div>
           </div>
         ))}
