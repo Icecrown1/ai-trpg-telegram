@@ -37,7 +37,7 @@ for _ddl in _MIGRATIONS:
         pass  # колонка уже есть — норма
 
 
-app = FastAPI(title="AI-TRPG Telegram Mini App")
+app = FastAPI(title="The Last King")
 
 
 # Период отладки: каждый необработанный сбой отвечает своим настоящим именем,
