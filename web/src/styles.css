@@ -167,9 +167,6 @@ body {
 .stats .low { color: var(--danger); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 /* три хозяина подземелий: серые, пока живы; яркие, когда голова на площади */
-.trophies { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-top: 8px; }
-.trophy { color: var(--amber-dim); }
-.trophy.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
 
 /* --- Actions --- */
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -580,3 +577,36 @@ input::placeholder { color: var(--amber-faint); }
 .map-exit button { flex: none; padding: 4px 10px; font-size: 12px; border-width: 2px; border-color: var(--amber); }
 .map-exit .fogtxt { color: var(--amber-faint); font-weight: 700; }
 .map-legend { flex: none; margin-top: 6px; font-size: 10px; }
+/* --- Фаза 1.5.4: площадь города --- */
+.square { margin-top: 8px; }
+.sq-res { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; cursor: pointer; }
+.sq-res::-webkit-scrollbar { display: none; }
+.sq-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; font-size: 12px; padding: 1px 6px;
+  border: 1px solid var(--amber-faint); background: #1a0d02; white-space: nowrap; }
+.sq-chip.gold { color: #ffcf5a; border-color: var(--amber-dim); }
+.sq-chip .ico { font-size: 12px; line-height: 1; }
+.sq-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  background: repeating-linear-gradient(90deg, #120a02 0 8px, #170d03 8px 16px); padding: 6px;
+  border: 1px solid var(--amber-faint); }
+.sq-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 4px 5px; min-width: 0; font: inherit; color: var(--amber); background: var(--bg-panel);
+  border: 1px solid var(--amber-faint); cursor: pointer; }
+.sq-tile.sel { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber), 0 0 8px rgba(255, 176, 0, 0.35); }
+.sq-tile.dim { color: var(--amber-dim); }
+@media (hover: hover) { .sq-tile:hover { border-color: var(--amber-dim); } }
+.px-sprite { width: 100%; max-width: 72px; aspect-ratio: 16 / 12; image-rendering: pixelated; display: block; }
+.sq-name { font-size: 12px; letter-spacing: 0.5px; text-transform: uppercase; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-note { font-size: 11px; color: var(--amber-dim); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pips { display: flex; gap: 2px; }
+.pips i { width: 8px; height: 5px; background: #1a0d02; border: 1px solid var(--amber-faint); }
+.pips i.on { background: var(--amber); border-color: var(--amber); }
+.px-bar.build { width: 80%; height: 6px; color: var(--amber-dim); }
+.sq-badge { position: absolute; top: 2px; right: 3px; font-size: 12px; line-height: 1; }
+.sq-badge.up { color: #ffcf5a; text-shadow: 0 0 6px rgba(255, 176, 0, 0.8); animation: pulse 1.2s steps(2) infinite; }
+.sq-badge.lock { font-size: 11px; opacity: 0.8; }
+.sq-pikes { display: flex; justify-content: space-around; margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--amber-faint); }
+.sq-pike { display: flex; flex-direction: column; align-items: center; width: 33%; font-size: 11px; color: var(--amber-faint); text-align: center; }
+.sq-pike .px-sprite { max-width: 40px; }
+.sq-pike.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
+@media (prefers-reduced-motion: reduce) { .sq-badge.up { animation: none; } }

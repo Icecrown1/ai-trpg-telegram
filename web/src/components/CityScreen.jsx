@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import SceneArt from './SceneArt.jsx'
+import CitySquare from './CitySquare.jsx'
 import Cost, { gearStats } from './Cost.jsx'
 import Expedition from './Expedition.jsx'
 
@@ -22,10 +22,27 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
   const [enchantFor, setEnchantFor] = useState(null)
   const comps = city.companions || []
   const seekers = city.seekers || []
+  const [picked, setPicked] = useState(null)
+
+  // Касание здания на площади: своя вкладка, если здание построено, иначе — его карточка в «Зданиях».
+  const pick = (id) => {
+    setPicked(id)
+    const built = (bid) => ((city.buildings || {})[bid] || 0) > 0
+    let next = 'city'
+    let anchor = 'city-tabs'
+    if (id === 'store') next = 'store'
+    else if (id === 'tavern' && built('tavern') && !tutorial) next = 'tavern'
+    else if (id === 'forge' && built('forge')) next = 'forge'
+    else if (id === 'mage_tower' && built('mage_tower')) next = 'tower'
+    else if (id === 'gate') { next = tab; anchor = 'descend' }
+    else if (id.startsWith('ruin:')) anchor = `b-${id.slice(5)}`
+    else anchor = `b-${id}`
+    setTab(next)
+    setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 0)
+  }
 
   return (
     <div className="screen scrollable">
-      <SceneArt tag="city" />
       <div className="panel">
         <span className="panel-title">Город у врат Кар-Морда</span>
         <div className="stats">
@@ -34,16 +51,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
           <span>ДРУЖИНА <b>{comps.length}/{city.companion_slots}</b></span>
           <span>ПОПЫТКИ <b>{city.runs_left}/{city.runs_per_window}</b></span>
         </div>
-        {!tutorial && city.trophies?.length > 0 && (
-          <div className="trophies" title="Хозяева подземелий. Убей и вернись живым — голова встанет на площади">
-            <span className="muted">ПАСТЫРИ ТЬМЫ</span>
-            {city.trophies.map((t) => (
-              <span key={t.dungeon} className={t.defeated ? 'trophy done' : 'trophy'}>
-                {t.defeated ? '☠' : '·'} {t.boss}
-              </span>
-            ))}
-          </div>
-        )}
+        <CitySquare city={city} tutorial={tutorial} selected={picked} onPick={pick} />
       </div>
 
       {tutorial && (
@@ -53,7 +61,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
         </div>
       )}
 
-      <div className="actions">
+      <div className="actions" id="city-tabs">
         <button className={tab === 'city' ? 'primary' : ''} onClick={() => setTab('city')}>Здания</button>
         {!tutorial && (
           <button className={tab === 'tavern' ? 'primary' : ''} onClick={() => setTab('tavern')}>Таверна</button>
@@ -75,7 +83,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
       {tab === 'city' && (
         <div className="log" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {ruins.map((r) => (
-            <div className="panel" key={r.id} style={{ opacity: r.cleared ? 0.45 : 1 }}>
+            <div className="panel" key={r.id} id={`b-${r.id}`} style={{ opacity: r.cleared ? 0.45 : 1 }}>
               <span className="panel-title">{r.name}</span>
               <p className="muted">{r.cleared ? 'Разобран до основания.' : r.desc}</p>
               {!r.cleared && (
@@ -90,7 +98,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
             const lvl = (city.buildings || {})[bid] || 0
             const up = (city.upgrades || {})[bid]
             return (
-              <div className="panel" key={bid}>
+              <div className="panel" key={bid} id={`b-${bid}`}>
                 <span className="panel-title">{city.building_names[bid]} · ур.{lvl}</span>
                 {up?.locked && <p className="muted">{up.text}</p>}
                 {up && !up.locked && (
@@ -268,7 +276,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
       )}
 
       {!tutorial && (
-      <div className="panel">
+      <div className="panel" id="descend">
         <span className="panel-title">В подземелье</span>
         <div className="actions" style={{ marginBottom: 8 }}>
           {(dungeons || []).map((d) => (
