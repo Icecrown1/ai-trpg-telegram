@@ -3,6 +3,8 @@ import DiceOverlay from './DiceOverlay.jsx'
 import { useBack } from '../platform.js'
 import SceneArt from './SceneArt.jsx'
 import CombatPanel from './CombatPanel.jsx'
+import SceneBar from './SceneBar.jsx'
+import Gains from './Gains.jsx'
 import { gearStats, SLOT_RU, WEAR } from './Cost.jsx'
 
 const STAT_RU = { STR: 'СИЛ', DEX: 'ЛОВ', CON: 'ВЫН', INT: 'ИНТ', WIS: 'МДР', CHA: 'ХАР' }
@@ -41,7 +43,13 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
   const hpPct = Math.round((s.hp / s.max_hp) * 100)
   const resName = (id) => meta?.resources?.[id] || id
   // факел: сколько ходов до темноты (после — выход вслепую с половиной рюкзака)
-  const torchLeft = Math.max(0, (meta?.max_turns_per_run || 60) - (run.turn_count || 0))
+  const maxTurns = meta?.max_turns_per_run || 60
+  const torchLeft = Math.max(0, maxTurns - (run.turn_count || 0))
+  const torchPct = Math.round((100 * torchLeft) / maxTurns)
+  const lastTurn = log[log.length - 1]
+  const fresh = !!lastTurn?.justArrived
+  // всплывающее после хода ждёт, пока отыграет кубик
+  const holdMs = fresh && lastTurn?.rolls?.length ? 1800 : 0
   const packRes = Object.entries(s.backpack?.res || {}).filter(([, n]) => n > 0)
   const stack = s.backpack?.stack || 3
   const slotsOf = (n) => Math.ceil(n / stack)
@@ -100,8 +108,20 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
         <span className="panel-title">
           {s.name} · {meta?.races?.[s.race] || s.race} · {meta?.classes?.[s.class]?.name || s.class} · ур.{s.level}
         </span>
+        <div className="vitals">
+          <div className={`vital${hpPct <= 25 ? ' low' : ''}`} title="Здоровье">
+            <span className="vital-ico">❤</span>
+            <span className={`px-bar ${hpPct <= 25 ? 'low' : 'ally'}`}><i style={{ width: `${hpPct}%` }} /></span>
+            <b>{s.hp}/{s.max_hp}</b>
+          </div>
+          <div className={`vital torch${torchLeft <= 10 ? ' low' : ''}`}
+            title="Ходов до темноты. Факел погаснет — выберешься вслепую и бросишь половину рюкзака">
+            <span className="vital-ico">🔥</span>
+            <span className={`px-bar ${torchLeft <= 10 ? 'low' : 'torch'}`}><i style={{ width: `${torchPct}%` }} /></span>
+            <b>{torchLeft}</b>
+          </div>
+        </div>
         <div className="stats">
-          <span className={hpPct <= 25 ? 'low' : ''}>HP <b>{s.hp}/{s.max_hp}</b></span>
           <span>ЗОЛ <b>{s.gold}</b></span>
           <span title="Опыт до следующего уровня">ОПЫТ <b>{s.xp}/{s.level * 100}</b></span>
           <span>{depthLabel} <b>{s.depth}</b></span>
@@ -109,12 +129,10 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
           {s.ward > 0 && <span className="ward" title="Синие сердца: каждое гасит один пропущенный удар">{'💙'.repeat(Math.min(6, s.ward))}</span>}
           {s.backpack && (
             <span className="pack-toggle" onClick={() => setShowPack((v) => !v)} title="Открыть рюкзак">
-              РЮКЗАК <b>{packLoad}/{s.backpack.capacity}</b> {showPack ? '▾' : '▸'}
+              🎒 <b>{packLoad}/{s.backpack.capacity}</b> {showPack ? '▾' : '▸'}
             </span>
           )}
-          <span className={torchLeft <= 10 ? 'low' : ''} title="Ходов до темноты. Факел погаснет — выберешься вслепую и бросишь половину рюкзака">ФАКЕЛ <b>{torchLeft}</b></span>
         </div>
-        <div className="hp-bar"><i style={{ width: `${hpPct}%` }} /></div>
         {showPack && (
           <div className="pack">
             {packRes.length === 0 && <p className="muted">Рюкзак пуст.</p>}
@@ -161,7 +179,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
           {(s.stat_points > 0 || s.talent_points > 0) && <b> · ⬆ прокачка!</b>}
         </button>
         {combat && <CombatPanel combat={combat} state={s} busy={busy} onAct={submit}
-          holdMs={log[log.length - 1]?.justArrived && log[log.length - 1]?.rolls?.length ? 1800 : 0} />}
+          holdMs={holdMs} />}
         {!combat && (s.party || []).length > 0 && (
           <div className="inv" style={{ marginTop: 4 }}>
             {s.party.map((m) => (
@@ -246,8 +264,10 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
         )}
       </div>
 
+      {!combat && <SceneBar scene={s.scene} busy={busy} onAct={submit} />}
+
       <div className="panel log-outer">
-        <span className="panel-title">{s.location}</span>
+        <span className="panel-title">{here}</span>
         <div className="log-scroll" ref={logRef}>
         {log.map((t, i) => (
           <div className="log-entry" key={i}>
@@ -299,6 +319,8 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
         onClick={onAbandon} disabled={busy}>
         покинуть подземелье (забег будет потерян)
       </button>
+
+      <Gains state={s} fresh={fresh} holdMs={holdMs} resName={resName} />
 
       {pendingRolls && (
         <DiceOverlay rolls={pendingRolls} onDone={() => setPendingRolls(null)} />

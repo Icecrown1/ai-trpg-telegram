@@ -170,18 +170,6 @@ body {
 .trophies { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-top: 8px; }
 .trophy { color: var(--amber-dim); }
 .trophy.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
-.hp-bar {
-  width: 100%;
-  height: 6px;
-  border: 1px solid var(--amber-dim);
-  margin-top: 6px;
-}
-.hp-bar i {
-  display: block;
-  height: 100%;
-  background: var(--amber);
-  transition: width 0.4s;
-}
 
 /* --- Actions --- */
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -518,3 +506,46 @@ input::placeholder { color: var(--amber-faint); }
 /* лист персонажа и рюкзак на телефоне: прокручиваются сами, а не выталкивают ленту и ввод за экран */
 .sheet, .pack { max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--amber-faint) transparent; }
 .trophy-banner { color: var(--amber); text-shadow: 0 0 10px rgba(255, 176, 0, 0.6); text-align: center; margin: 4px 0 10px; }
+
+/* --- Экран хода: полосы здоровья и факела, сцена значками, всплывающие находки --- */
+.vitals { display: grid; gap: 4px; margin: 2px 0 6px; }
+.vital { display: grid; grid-template-columns: 18px minmax(0, 1fr) 52px; gap: 6px; align-items: center; font-size: 13px; }
+.vital b { text-align: right; }
+.vital.low b { color: var(--danger); animation: pulse 1.2s infinite; }
+.vital-ico { text-align: center; font-size: 12px; }
+.vital .px-bar { height: 10px; }
+.px-bar.torch { color: #ffcf5a; }
+
+.scene-bar { flex: none; }
+.scene-chips { display: flex; gap: 6px; overflow-x: auto; padding: 1px 1px 3px; scrollbar-width: none; }
+.scene-chips::-webkit-scrollbar { display: none; }
+.scene-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 220px;
+  padding: 5px 9px; font-size: 12px; border-width: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scene-chip .ico { font-size: 13px; }
+.scene-chips.exits { margin-top: 2px; }
+.scene-chip.exit { border-style: dashed; color: var(--amber-dim); padding-top: 3px; padding-bottom: 3px; }
+.scene-chip.being { color: var(--danger); border-color: #5a2000; }
+.scene-chip.on { background: var(--amber-faint); border-color: var(--amber); }
+.scene-verbs { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; overflow-x: auto; scrollbar-width: none; }
+.scene-verbs .muted { flex: 0 1 auto; min-width: 0; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-verbs button { flex: none; }
+.scene-verbs button { padding: 5px 10px; font-size: 12px; border-width: 2px; border-color: var(--amber); }
+
+.gains {
+  position: fixed; z-index: 40; left: 50%; transform: translateX(-50%);
+  top: calc(var(--inset-top) + 120px); display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: none;
+}
+.gain {
+  padding: 4px 10px; font-size: 13px; font-weight: 700; white-space: nowrap;
+  background: #1a0d02; border: 2px solid var(--amber); box-shadow: 3px 3px 0 #000;
+  animation: gain-pop 2.6s steps(10) both;
+}
+@keyframes gain-pop {
+  0% { opacity: 0; transform: translateY(10px); }
+  10%, 75% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+@media (prefers-reduced-motion: reduce) { .gain { animation: none; } }
