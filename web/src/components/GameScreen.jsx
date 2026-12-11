@@ -38,6 +38,8 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
   const lastActions = log.length ? log[log.length - 1].suggested_actions || [] : []
   const hpPct = Math.round((s.hp / s.max_hp) * 100)
   const resName = (id) => meta?.resources?.[id] || id
+  // факел: сколько ходов до темноты (после — выход вслепую с половиной рюкзака)
+  const torchLeft = Math.max(0, (meta?.max_turns_per_run || 60) - (run.turn_count || 0))
   const packRes = Object.entries(s.backpack?.res || {}).filter(([, n]) => n > 0)
   const stack = s.backpack?.stack || 3
   const slotsOf = (n) => Math.ceil(n / stack)
@@ -88,7 +90,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
               РЮКЗАК <b>{packLoad}/{s.backpack.capacity}</b> {showPack ? '▾' : '▸'}
             </span>
           )}
-          {user.turns_left <= 50 && <span className="muted">ходов на сегодня: {user.turns_left}</span>}
+          <span className={torchLeft <= 10 ? 'low' : ''} title="Ходов до темноты. Факел погаснет — выберешься вслепую и бросишь половину рюкзака">ФАКЕЛ <b>{torchLeft}</b></span>
         </div>
         <div className="hp-bar"><i style={{ width: `${hpPct}%` }} /></div>
         {showPack && (

@@ -34,9 +34,6 @@ export default function App() {
       .finally(() => setBooted(true))
   }, [])
 
-  const refreshTurnsLeft = () =>
-    setUser((u) => ({ ...u, turns_left: Math.max(0, u.turns_left - 1) }))
-
   const mergeTurn = (payload) => {
     setRun((prev) => {
       const log = [...(prev?.log || []), { ...payload.last, justArrived: true }]
@@ -52,7 +49,6 @@ export default function App() {
     setError('')
     try {
       const payload = await api.newRun(body)
-      refreshTurnsLeft()
       mergeTurn(payload)
       setCreating(false)
       refreshCity()
@@ -186,7 +182,6 @@ export default function App() {
     setRun((r) => ({ ...r, log: [...r.log, { player_input: text, narration: '', rolls: [], pending: true }] }))
     try {
       const payload = await api.turn(run.run_id, text)
-      refreshTurnsLeft()
       setRun((prev) => {
         const log = prev.log.filter((t) => !t.pending)
         log.push({ player_input: text, ...payload.last, justArrived: true })

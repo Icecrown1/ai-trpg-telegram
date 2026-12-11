@@ -1,5 +1,4 @@
 import copy
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -8,9 +7,9 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import User, Run, Turn, City, Seeker
 from ..auth import get_player
-from ..config import (FREE_TURNS_PER_DAY, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
+from ..config import (MAX_TURNS_PER_RUN, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
                       RUNS_PER_WINDOW, RUN_WINDOW_HOURS)
-from ..game import rules, state as state_mod, master
+from ..game import rules, state as state_mod, master, torch
 from ..game.dungeons import DUNGEONS, get_dungeon, DEFAULT_DUNGEON
 
 router = APIRouter(prefix="/api", tags=["game"])
@@ -55,17 +54,6 @@ def _get_or_create_user(db: Session, player: dict) -> User:
             db.rollback()
             user = db.query(User).filter(User.tg_id == player["id"]).first()
     return user
-
-
-def _check_turn_limit(db: Session, user: User):
-    today = date.today()
-    if user.turns_date != today:
-        user.turns_date = today
-        user.turns_today = 0
-    if user.turns_today >= FREE_TURNS_PER_DAY:
-        raise HTTPException(429, f"Лимит ходов на сегодня исчерпан ({FREE_TURNS_PER_DAY}). Возвращайся завтра.")
-    user.turns_today += 1
-    db.commit()
 
 
 from .city import get_or_create_city as _get_or_create_city, city_payload as _full_city_payload
@@ -160,7 +148,8 @@ def _run_payload(run: Run, last: dict | None = None) -> dict:
     }
 
 
-def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict) -> dict:
+def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
+                     forced_exit: bool = False) -> dict:
     # deepcopy обязателен: изменение только вложенных структур (рюкзак/сцена/инвентарь)
     # при shallow-копии не считалось изменением атрибута и не попадало в базу
     from ..game import artifacts as art
@@ -206,6 +195,11 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict) -> 
         result["narration"] = (result.get("narration", "").rstrip() +
             "\n\nСвиток на поясе вспыхивает сам собой. Мир возвращается со вкусом пепла во рту: "
             "работа Финеуса выдернула тебя за миг до конца. Пергамент осыпался золой.")
+
+    # Факел догорел: живой искатель выходит наружу вслепую, половина рюкзака остаётся внизу
+    if forced_exit and not extracted and not game_over:
+        result["narration"] = result.get("narration", "").rstrip() + torch.force_exit(new_state)
+        extracted = True
 
     # Каменная кожа тикает: минус ход каждый ход
     ss = int((new_state.get("flags") or {}).get("stone_skin", 0) or 0)
@@ -356,7 +350,7 @@ def meta():
         "classes": {k: {"name": v["name"], "desc": v["desc"]} for k, v in rules.CLASSES.items()},
         "resources": {k: v["name"] for k, v in
                       __import__("server.game.resources", fromlist=["RESOURCES"]).RESOURCES.items()},
-        "free_turns_per_day": FREE_TURNS_PER_DAY,
+        "max_turns_per_run": MAX_TURNS_PER_RUN,
         "server_version": SERVER_VERSION,
         "talents": {
             tid: {"name": t["name"], "desc": t["desc"]}
@@ -392,7 +386,6 @@ def me(player=Depends(get_player), db: Session = Depends(get_db)):
         "city": _city_payload(_get_or_create_city(db, user)),
         "user": {
             "first_name": user.first_name,
-            "turns_left": max(0, FREE_TURNS_PER_DAY - (user.turns_today if user.turns_date == date.today() else 0)),
             "total_runs": user.total_runs,
             "deepest_level": user.deepest_level,
             "best_gold": user.best_gold,
@@ -406,7 +399,6 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
     user = _get_or_create_user(db, player)
     if _active_run(db, user):
         raise HTTPException(409, "У тебя уже есть активный забег. Заверши его или погибни с честью.")
-    _check_turn_limit(db, user)
 
     city = _get_or_create_city(db, user)
     # кулдаун попыток: RUNS_PER_WINDOW за окно; трон сокращает окно на час за уровень (мин. 2ч)
@@ -420,10 +412,12 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
         wait = oldest + timedelta(hours=window_h) - now
         h, m = int(wait.total_seconds() // 3600), int(wait.total_seconds() % 3600 // 60)
         raise HTTPException(429, f"Подземелья закрыты: попытки исчерпаны. Следующая через {h}ч {m:02d}м.")
-    user.run_stamps = stamps + [now.isoformat()]
+    stamp = now.isoformat()
+    user.run_stamps = stamps + [stamp]
     if body.dungeon not in DUNGEONS:
         raise HTTPException(422, "Неизвестное подземелье")
     dungeon = get_dungeon(body.dungeon)
+    fresh_seeker = not body.seeker_id
     if body.seeker_id:
         seeker = db.query(Seeker).filter(
             Seeker.id == body.seeker_id, Seeker.user_id == user.id, Seeker.status == "idle"
@@ -475,10 +469,17 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
     except Exception:
         import traceback
         traceback.print_exc()
-        user.turns_today = max(0, user.turns_today - 1)
+        user.run_stamps = [s for s in (user.run_stamps or []) if s != stamp]  # попытка не сгорает
         run.status = "abandoned"
+        if fresh_seeker:  # новичок не сделал ни шага — не занимает слот, игрок создаст заново
+            run.seeker_id = None
+            db.flush()
+            db.delete(seeker)
+        elif seeker.status == "in_run":
+            seeker.status = "idle"
+        city.companions = list(city.companions or []) + [dict(c) for c in going]  # соратники назад в таверну
         db.commit()
-        raise HTTPException(502, "Подземелье не отозвалось — сбой связи. Ход не списан, попробуй ещё раз.")
+        raise HTTPException(502, "Подземелье не отозвалось — сбой связи. Попытка не списана, попробуй ещё раз.")
     run = db.query(Run).filter(Run.id == run_id).first()
     run.state = char
     return _apply_gm_result(db, run, "[начало забега]", result)
@@ -492,7 +493,7 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
         raise HTTPException(404, "Забег не найден")
     if run.status != "active":
         raise HTTPException(409, "Этот забег окончен. Пермасмерть — это навсегда.")
-    _check_turn_limit(db, user)
+    last_light = torch.is_last_turn(run.turn_count)
 
     recent = (
         db.query(Turn)
@@ -509,6 +510,7 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     early = _early_exit_note(st, run.turn_count, player_text)
     if early:
         player_text = player_text + early
+    player_text += torch.master_note(run.turn_count)
     recent = [_TurnView(t) for t in recent]
     _release(db)
     try:
@@ -516,9 +518,6 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     except Exception:
         import traceback
         traceback.print_exc()  # причина сбоя — в консоль Replit
-        # вернуть списанный ход и ответить по-человечески
-        user.turns_today = max(0, user.turns_today - 1)
-        db.commit()
         raise HTTPException(502, "Мастер подземелья на миг потерял нить — сбой связи. Ход не списан, повтори.")
     run = db.query(Run).filter(Run.id == run_id).first()
     if run.status != "active":
@@ -526,7 +525,7 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     if early:
         result["extracted"] = False  # путь перекрыт — уйти в этот ход нельзя
     run.state = st  # броски могли пометить флаги (эхо-раковина, засада) — они часть хода
-    return _apply_gm_result(db, run, body.text.strip(), result)
+    return _apply_gm_result(db, run, body.text.strip(), result, forced_exit=last_light)
 
 
 @router.get("/classes_meta")
