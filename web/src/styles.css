@@ -154,7 +154,7 @@ body {
 .stats .low { color: var(--danger); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 /* три хозяина подземелий: серые, пока живы; яркие, когда голова на площади */
-.trophies { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; margin-top: 6px; }
+.trophies { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-top: 8px; }
 .trophy { color: var(--amber-dim); }
 .trophy.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
 .hp-bar {
@@ -294,6 +294,12 @@ input::placeholder { color: var(--amber-faint); }
   image-rendering: auto;
   filter: drop-shadow(0 0 12px rgba(255, 176, 0, 0.25));
 }
+/* в ленте забега вертикальные арты (2:3) не должны выталкивать текст за экран телефона */
+.log-scroll .scene-img {
+  width: auto;
+  max-width: min(100%, 420px);
+  max-height: 36vh;
+}
 
 .char-stats {
   display: grid;
@@ -419,3 +425,7 @@ input::placeholder { color: var(--amber-faint); }
 .combat-row .hpbar { height: 5px; border: 1px solid var(--amber-faint); }
 .combat-row .hpbar i { display: block; height: 100%; background: currentColor; }
 .combat-row .hpnum { text-align: right; }
+
+/* лист персонажа и рюкзак на телефоне: прокручиваются сами, а не выталкивают ленту и ввод за экран */
+.sheet, .pack { max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--amber-faint) transparent; }
+.trophy-banner { color: var(--amber); text-shadow: 0 0 10px rgba(255, 176, 0, 0.6); text-align: center; margin: 4px 0 10px; }

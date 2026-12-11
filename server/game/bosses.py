@@ -31,6 +31,10 @@ def credited(state: dict, dungeon_id: str) -> bool:
     return bool(flags.get("boss_defeated")) and flags.get("boss_engaged") == boss
 
 
+def boss_name(dungeon_id: str) -> str:
+    return bestiary.get(BOSSES[dungeon_id])["name"]
+
+
 def defeated(city_flags: dict) -> list:
     """id подземелий, чьи хозяева повержены."""
     return [d for d in BOSSES if (city_flags or {}).get(city_flag(d))]

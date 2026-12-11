@@ -265,10 +265,11 @@ export default function App() {
         onBack={() => setCreating(false)} />
     )
   } else if (run.status === 'dead') {
-    screen = <DeathScreen run={run} onNewRun={() => { setRun(null); setError(''); refreshCity() }} />
+    screen = <DeathScreen run={run} depthLabel={meta?.dungeons?.find((d) => d.id === run.dungeon)?.depth_label} onNewRun={() => { setRun(null); setError(''); refreshCity() }} />
   } else if (run.status === 'extracted') {
     screen = <ExtractScreen run={run} hauled={run.hauled}
       entryArt={meta?.dungeons?.find((d) => d.id === run.dungeon)?.entry_art}
+      depthLabel={meta?.dungeons?.find((d) => d.id === run.dungeon)?.depth_label}
       onNewRun={() => { setRun(null); setError(''); refreshCity() }} />
   } else {
     screen = (
