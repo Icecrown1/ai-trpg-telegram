@@ -95,3 +95,8 @@ def test_failed_opening_does_not_burn_an_attempt(h, monkeypatch):
     city = client.get("/api/city", headers=h).json()
     assert city["runs_left"] == city["runs_per_window"]
     assert all(s["status"] == "idle" for s in city["seekers"])
+
+
+def test_city_reports_building_max_levels(h):
+    city = client.get("/api/city", headers=h).json()
+    assert city["building_max"] == {"tavern": 2, "throne": 3, "forge": 3, "mage_tower": 3}
