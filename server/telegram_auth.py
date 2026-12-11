@@ -10,9 +10,9 @@ import json
 import time
 from urllib.parse import parse_qsl
 
-from fastapi import Header, HTTPException
+from fastapi import HTTPException
 
-from .config import TELEGRAM_BOT_TOKEN, ALLOW_DEV_AUTH
+from .config import TELEGRAM_BOT_TOKEN
 
 MAX_AGE_SECONDS = 24 * 3600
 
@@ -45,10 +45,4 @@ def validate_init_data(init_data: str) -> dict:
         raise HTTPException(401, "No user in initData")
 
 
-def get_tg_user(x_telegram_init_data: str = Header(default="")) -> dict:
-    """FastAPI dependency: authenticated Telegram user from the request header."""
-    if x_telegram_init_data:
-        return validate_init_data(x_telegram_init_data)
-    if ALLOW_DEV_AUTH:
-        return {"id": 1, "username": "dev", "first_name": "Dev"}
-    raise HTTPException(401, "Missing X-Telegram-Init-Data header")
+# FastAPI dependency для роутеров — в server/auth.py (get_player): Telegram, гостевой токен, dev.

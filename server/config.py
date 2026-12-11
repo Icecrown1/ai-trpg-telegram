@@ -38,8 +38,17 @@ CONTEXT_RECENT_TURNS = int(os.getenv("CONTEXT_RECENT_TURNS", "10"))
 SUMMARIZE_EVERY = int(os.getenv("SUMMARIZE_EVERY", "12"))
 MAX_TOKENS_TURN = int(os.getenv("MAX_TOKENS_TURN", "2000"))
 
-# --- Dev mode: browser access without Telegram ---
-# ВРЕМЕННО включён по умолчанию на период отладки тестовой среды.
-# ПЕРЕД ПУБЛИЧНЫМ ТЕСТОМ: задать ALLOW_DEV_AUTH=0 в Secrets (выключает при любом формате).
-_dev_raw = os.getenv("ALLOW_DEV_AUTH", "1").strip().strip("\"'").lower()
+# --- Вход вне Telegram ---
+# Секрет подписи гостевых токенов (Android, браузер). Длинная случайная строка. НЕ менять после
+# запуска: смена секрета разлогинит всех гостей.
+# Сгенерировать: python -c "import secrets; print(secrets.token_urlsafe(48))"
+AUTH_SECRET = os.getenv("AUTH_SECRET", "")
+# OAuth Client ID Google через запятую (веб и Android) — для привязки аккаунта Google
+GOOGLE_CLIENT_IDS = [x for x in os.getenv("GOOGLE_CLIENT_IDS", "").replace(" ", "").split(",") if x]
+# Гостевых аккаунтов с одного IP в час (защита бесплатных ходов от накрутки)
+GUESTS_PER_IP_HOUR = int(os.getenv("GUESTS_PER_IP_HOUR", "5"))
+
+# --- Dev mode: все запросы без входа — один общий игрок id=1 ---
+# Только для локальной отладки. По умолчанию выключен: браузер вне Telegram получает гостевой аккаунт.
+_dev_raw = os.getenv("ALLOW_DEV_AUTH", "0").strip().strip("\"'").lower()
 ALLOW_DEV_AUTH = _dev_raw not in ("0", "false", "no", "off")

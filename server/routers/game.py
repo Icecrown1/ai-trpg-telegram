@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import User, Run, Turn, City, Seeker
-from ..telegram_auth import get_tg_user
+from ..auth import get_player
 from ..config import (FREE_TURNS_PER_DAY, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
                       RUNS_PER_WINDOW, RUN_WINDOW_HOURS)
 from ..game import rules, state as state_mod, master
@@ -42,18 +42,18 @@ SERVER_VERSION = _server_version()
 
 # ---------- helpers ----------
 
-def _get_or_create_user(db: Session, tg: dict) -> User:
+def _get_or_create_user(db: Session, player: dict) -> User:
     from sqlalchemy.exc import IntegrityError
-    user = db.query(User).filter(User.tg_id == tg["id"]).first()
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
     if not user:
-        user = User(tg_id=tg["id"], username=tg.get("username"), first_name=tg.get("first_name"))
+        user = User(tg_id=player["id"], username=player.get("username"), first_name=player.get("first_name"))
         db.add(user)
         try:
             db.commit()
             db.refresh(user)
         except IntegrityError:
             db.rollback()
-            user = db.query(User).filter(User.tg_id == tg["id"]).first()
+            user = db.query(User).filter(User.tg_id == player["id"]).first()
     return user
 
 
@@ -371,8 +371,8 @@ def meta():
 
 
 @router.get("/me")
-def me(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = _get_or_create_user(db, tg)
+def me(player=Depends(get_player), db: Session = Depends(get_db)):
+    user = _get_or_create_user(db, player)
     run = _active_run(db, user)
     payload = None
     if run:
@@ -402,8 +402,8 @@ def me(tg=Depends(get_tg_user), db: Session = Depends(get_db)):
 
 
 @router.post("/run/new")
-def new_run(body: NewRunIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = _get_or_create_user(db, tg)
+def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = _get_or_create_user(db, player)
     if _active_run(db, user):
         raise HTTPException(409, "У тебя уже есть активный забег. Заверши его или погибни с честью.")
     _check_turn_limit(db, user)
@@ -485,8 +485,8 @@ def new_run(body: NewRunIn, tg=Depends(get_tg_user), db: Session = Depends(get_d
 
 
 @router.post("/run/{run_id}/turn")
-def make_turn(run_id: int, body: TurnIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = _get_or_create_user(db, tg)
+def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id).first()
     if not run:
         raise HTTPException(404, "Забег не найден")
@@ -539,8 +539,8 @@ class LevelupIn(BaseModel):
 
 
 @router.post("/run/{run_id}/levelup")
-def spend_stat(run_id: int, body: LevelupIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = _get_or_create_user(db, tg)
+def spend_stat(run_id: int, body: LevelupIn, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id, Run.status == "active").first()
     if not run:
         raise HTTPException(404, "Активный забег не найден")
@@ -563,9 +563,9 @@ class TalentIn(BaseModel):
 
 
 @router.post("/run/{run_id}/talent")
-def pick_talent(run_id: int, body: TalentIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def pick_talent(run_id: int, body: TalentIn, player=Depends(get_player), db: Session = Depends(get_db)):
     from ..game.talents import TALENTS, capacity_bonus
-    user = _get_or_create_user(db, tg)
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id, Run.status == "active").first()
     if not run:
         raise HTTPException(404, "Активный забег не найден")
@@ -592,11 +592,11 @@ class PackIn(BaseModel):
 
 
 @router.post("/run/{run_id}/pack")
-def pack(run_id: int, body: PackIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def pack(run_id: int, body: PackIn, player=Depends(get_player), db: Session = Depends(get_db)):
     """Разбор рюкзака без хода мастера: выбросить на пол текущего места или подобрать обратно.
     Пол помнит только текущее место — ушёл дальше, брошенное осталось там."""
     from ..game.resources import RESOURCES, room_for, BACKPACK_CAPACITY_DEFAULT
-    user = _get_or_create_user(db, tg)
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id, Run.status == "active").first()
     if not run:
         raise HTTPException(404, "Активный забег не найден")
@@ -659,10 +659,10 @@ class GearIn(BaseModel):
 
 
 @router.post("/run/{run_id}/gear")
-def run_gear(run_id: int, body: GearIn, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
+def run_gear(run_id: int, body: GearIn, player=Depends(get_player), db: Session = Depends(get_db)):
     """Сменить снаряжение посреди забега: надеть, снять в сумку, бросить на пол, подобрать. Без хода мастера."""
     from ..game import gear as G
-    user = _get_or_create_user(db, tg)
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id, Run.status == "active").first()
     if not run:
         raise HTTPException(404, "Активный забег не найден")
@@ -704,8 +704,8 @@ def run_gear(run_id: int, body: GearIn, tg=Depends(get_tg_user), db: Session = D
 
 
 @router.post("/run/{run_id}/abandon")
-def abandon(run_id: int, tg=Depends(get_tg_user), db: Session = Depends(get_db)):
-    user = _get_or_create_user(db, tg)
+def abandon(run_id: int, player=Depends(get_player), db: Session = Depends(get_db)):
+    user = _get_or_create_user(db, player)
     run = db.query(Run).filter(Run.id == run_id, Run.user_id == user.id).first()
     if not run or run.status != "active":
         raise HTTPException(404, "Активный забег не найден")

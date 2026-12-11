@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .db import Base, engine
 from . import models  # noqa: F401 — register models before create_all
-from .routers import game, stats, city, admin
+from .routers import game, stats, city, admin, auth
 
 Base.metadata.create_all(bind=engine)
 
@@ -27,6 +27,8 @@ _MIGRATIONS = (
     "ALTER TABLE seekers ADD COLUMN talent_points INTEGER",
     "ALTER TABLE seekers ADD COLUMN gear_bag JSON",
     "ALTER TABLE cities ADD COLUMN chest JSON",
+    "ALTER TABLE users ADD COLUMN google_sub VARCHAR(64)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)",
 )
 for _ddl in _MIGRATIONS:
     try:
@@ -37,7 +39,7 @@ for _ddl in _MIGRATIONS:
         pass  # колонка уже есть — норма
 
 
-app = FastAPI(title="AI-TRPG Telegram Mini App")
+app = FastAPI(title="The Last King")
 
 
 # Период отладки: каждый необработанный сбой отвечает своим настоящим именем,
@@ -64,6 +66,7 @@ app.include_router(game.router)
 app.include_router(stats.router)
 app.include_router(city.router)
 app.include_router(admin.router)
+app.include_router(auth.router)
 
 
 @app.get("/api/health")

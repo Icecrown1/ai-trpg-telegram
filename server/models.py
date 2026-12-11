@@ -11,7 +11,10 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True)
+    # ID игрока: > 0 — Telegram ID, < 0 — аккаунт вне Telegram (гость), см. server/auth.py
     tg_id = Column(BigInteger, unique=True, index=True, nullable=False)
+    # привязанный аккаунт Google (claim "sub"): вход тем же аккаунтом на другом устройстве
+    google_sub = Column(String(64), unique=True, index=True, nullable=True)
     username = Column(String(128))
     first_name = Column(String(128))
     created_at = Column(DateTime, default=datetime.utcnow)
