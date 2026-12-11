@@ -5,6 +5,7 @@ import SceneArt from './SceneArt.jsx'
 import CombatPanel from './CombatPanel.jsx'
 import SceneBar from './SceneBar.jsx'
 import Gains from './Gains.jsx'
+import MapView from './MapView.jsx'
 import { gearStats, SLOT_RU, WEAR } from './Cost.jsx'
 
 const STAT_RU = { STR: 'СИЛ', DEX: 'ЛОВ', CON: 'ВЫН', INT: 'ИНТ', WIS: 'МДР', CHA: 'ХАР' }
@@ -36,6 +37,7 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
   const [pendingRolls, setPendingRolls] = useState(null)
   const [showActions, setShowActions] = useState(false)
   const [showPack, setShowPack] = useState(false)
+  const [showMap, setShowMap] = useState(false)
   const logRef = useRef(null)
   const s = run.state
   const log = run.log || []
@@ -131,6 +133,9 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
             <span className="pack-toggle" onClick={() => setShowPack((v) => !v)} title="Открыть рюкзак">
               🎒 <b>{packLoad}/{s.backpack.capacity}</b> {showPack ? '▾' : '▸'}
             </span>
+          )}
+          {s.map?.nodes?.length > 0 && (
+            <span className="pack-toggle" onClick={() => setShowMap(true)} title="Карта яруса">🗺 <b>карта</b></span>
           )}
         </div>
         {showPack && (
@@ -321,6 +326,9 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
       </button>
 
       <Gains state={s} fresh={fresh} holdMs={holdMs} resName={resName} />
+
+      {showMap && <MapView map={s.map} depthLabel={depthLabel} busy={busy} onGo={submit}
+        onClose={() => setShowMap(false)} />}
 
       {pendingRolls && (
         <DiceOverlay rolls={pendingRolls} onDone={() => setPendingRolls(null)} />

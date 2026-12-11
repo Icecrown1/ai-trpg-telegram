@@ -168,6 +168,9 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     new_state = state_mod.apply_delta(base, delta)
     new_state = art.apply_transitions(run.state, new_state)
     combat_note = combat_mod.apply(new_state, delta.get("combat"), new_state.get("depth", 1))
+    # карта яруса: где побывал и куда ходил — пишет сервер, мастер ничего нового не делает
+    from ..game import mapper
+    mapper.record(run.state, new_state, player_input, result.get("scene_art"))
     loot_note = ""
     if offered:
         pack_after = (new_state.get("backpack") or {}).get("res") or {}

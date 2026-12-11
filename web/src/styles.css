@@ -549,3 +549,34 @@ input::placeholder { color: var(--amber-faint); }
   100% { opacity: 0; transform: translateY(-14px); }
 }
 @media (prefers-reduced-motion: reduce) { .gain { animation: none; } }
+
+/* --- Карта яруса --- */
+.map-overlay {
+  position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column;
+  padding: calc(10px + var(--inset-top)) calc(12px + var(--inset-right)) calc(10px + var(--inset-bottom)) calc(12px + var(--inset-left));
+  background: var(--bg);
+}
+.map-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; letter-spacing: 2px; }
+.map-head button { padding: 4px 10px; border-width: 2px; }
+.map-tabs { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
+.map-tabs button { flex: none; padding: 4px 10px; font-size: 12px; border-width: 2px; }
+.map-tabs button.on { background: var(--amber-faint); border-color: var(--amber); }
+.map-scroll { flex: 0 1 auto; min-height: 120px; overflow-y: auto; margin-top: 8px; border: 2px solid var(--amber-faint); background: #0d0703; }
+.map-svg { display: block; font-family: var(--font); }
+.map-edge { stroke: var(--amber-dim); stroke-width: 2; }
+.map-node { cursor: pointer; }
+.map-node rect { fill: #140c03; stroke: var(--amber-dim); stroke-width: 2; }
+.map-node .map-glyph { fill: var(--amber); font-size: 12px; }
+.map-node .map-label { fill: var(--amber-dim); font-size: 9px; paint-order: stroke; stroke: #0d0703; stroke-width: 4px; stroke-linejoin: round; }
+.map-node.here rect { fill: var(--amber); stroke: var(--amber); animation: pulse 1.6s steps(2) infinite; }
+.map-node.here .map-glyph { fill: var(--bg); }
+.map-node.here .map-label { fill: var(--amber); font-weight: 700; }
+.map-node.pick rect { stroke: #fff0c0; }
+.map-fog line { stroke: var(--amber-faint); stroke-width: 2; stroke-dasharray: 3 3; }
+.map-fog rect { fill: none; stroke: var(--amber-faint); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.map-fog text { fill: var(--amber-dim); font-size: 10px; font-weight: 700; }
+.map-info { flex: none; margin-top: 8px; padding: 8px; border: 2px solid var(--amber-dim); font-size: 13px; max-height: 34vh; overflow-y: auto; }
+.map-exit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; }
+.map-exit button { flex: none; padding: 4px 10px; font-size: 12px; border-width: 2px; border-color: var(--amber); }
+.map-exit .fogtxt { color: var(--amber-faint); font-weight: 700; }
+.map-legend { flex: none; margin-top: 6px; font-size: 10px; }
