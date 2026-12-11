@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, haptic } from './api.js'
+import { initNative, keepAwake, useBack } from './platform.js'
 import CharacterCreate from './components/CharacterCreate.jsx'
 import CityScreen from './components/CityScreen.jsx'
 import PrologueScreen from './components/PrologueScreen.jsx'
@@ -32,7 +33,23 @@ export default function App() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setBooted(true))
+    // Android: вернулись из свёрнутого — перечитать город и забег (ход мог дойти, пока телефон спал)
+    initNative({
+      onResume: () => {
+        api.city().then(setCity).catch(() => {})
+        api.me().then((me) => setRun((prev) => {
+          if (!me.run) return prev && prev.status === 'active' ? null : prev
+          if (prev && prev.run_id === me.run.run_id && prev.turn_count === me.run.turn_count) return prev
+          return me.run
+        })).catch(() => {})
+      },
+    })
   }, [])
+
+  // экран не гаснет, пока мастер пишет ход
+  useEffect(() => { keepAwake(busy) }, [busy])
+  // «Назад» на экране создания героя — к сборам, как кнопка «◂»
+  useBack(() => setCreating(false), creating && !run)
 
   const mergeTurn = (payload) => {
     setRun((prev) => {

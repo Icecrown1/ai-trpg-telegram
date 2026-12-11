@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { gearStats, SLOT_RU, WEAR } from './Cost.jsx'
+import { useBack } from '../platform.js'
 
 /* Сборы в поход: 1) кто идёт  2) что надеть и взять из сундука  3) кто из дружины  4) войти. */
 export default function Expedition({ city, dungeon, busy, onChest, onEnter, onNewSeeker, onClose }) {
@@ -16,6 +17,8 @@ export default function Expedition({ city, dungeon, busy, onChest, onEnter, onNe
   const toggle = (name) => setParty((p) => (p.includes(name) ? p.filter((n) => n !== name) : [...p, name]))
   const steps = isNew ? ['seeker', 'party'] : ['seeker', 'loadout', 'party']
   const idx = steps.indexOf(step)
+  // Android «Назад» — как кнопка «◂ назад / отмена»
+  useBack(() => { if (!busy) (idx > 0 ? setStep(steps[idx - 1]) : onClose()) })
 
   return (
     <div className="panel expedition">

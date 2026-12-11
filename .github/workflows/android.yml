@@ -1,0 +1,53 @@
+# Сборка Android-приложения (Capacitor). Готовый APK — во вкладке Actions → запуск → Artifacts.
+# Адрес сервера берётся из переменной репозитория TLK_API_BASE
+# (Settings → Secrets and variables → Actions → Variables), по умолчанию kar-mord.replit.app.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['web/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - run: npm ci
+
+      - name: Клиент с адресом сервера
+        run: npm run build
+        env:
+          VITE_API_BASE: ${{ vars.TLK_API_BASE || 'https://kar-mord.replit.app' }}
+
+      - run: npx cap sync android
+
+      - name: Сборка APK
+        working-directory: web/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-last-king-debug-apk
+          path: web/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

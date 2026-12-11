@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import DiceOverlay from './DiceOverlay.jsx'
+import { useBack } from '../platform.js'
 import SceneArt from './SceneArt.jsx'
 import { gearStats, SLOT_RU, WEAR } from './Cost.jsx'
 
@@ -52,6 +53,9 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
   const floorItems = floor?.items || []
 
   useEffect(() => { setShowActions(false) }, [log.length])
+  // Android «Назад»: закрыть открытую панель (лист персонажа, рюкзак, варианты действий)
+  useBack(() => { setShowInv(false); setShowPack(false); setShowActions(false) },
+    showInv || showPack || showActions)
 
   // Новая запись: влезает целиком — показать её от начала до конца. Не влезает (телефон, бой,
   // большой арт) — главное текст мастера: его начало вверху экрана, над ним краешек картинки.
