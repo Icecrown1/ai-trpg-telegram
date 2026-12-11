@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.config import MAX_TURNS_PER_RUN, TORCH_WARN_TURNS
-from server.game import master, torch
+from server.game import loot, master, torch
 from server.main import app
 from server.routers import auth as auth_router
 
@@ -25,6 +25,8 @@ def h(monkeypatch):
     token = client.post("/api/auth/guest").json()["token"]
     monkeypatch.setattr(master, "opening_scene", lambda *a, **k: _scene())
     monkeypatch.setattr(master, "summarize", lambda old, turns: old + " …")
+    # количество добычи бросает сервер (фаза 0.4); здесь — верхний край таблицы, чтобы считать точно
+    monkeypatch.setattr(loot, "roll_amount", lambda rid, depth, bonus=0: loot.amount_range(rid, depth)[1] + bonus)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -78,7 +80,7 @@ def test_extraction_before_torch_keeps_whole_pack(h, monkeypatch):
     r = client.post(f"/api/run/{run_id}/turn", json={"text": "к вратам"}, headers=h)
     assert r.json()["status"] == "extracted"
     assert "Факел" not in r.json()["last"]["narration"]
-    assert client.get("/api/city", headers=h).json()["resources"].get("stone") == 6
+    assert client.get("/api/city", headers=h).json()["resources"].get("stone") == 3  # ярус 1: по одной единице за ход (фаза 0.4)
 
 
 def test_failed_opening_does_not_burn_an_attempt(h, monkeypatch):

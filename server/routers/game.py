@@ -155,17 +155,25 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game import artifacts as art
     level_before = int(run.state.get("level", 1))
     from ..game.resources import reroute_materials
-    from ..game.resources import clamp_by_depth
+    from ..game import loot
     delta = reroute_materials(result.get("state_delta") or {})
-    delta = clamp_by_depth(delta, run.state.get("depth", 1))
     delta = art.adjust_delta(run.state, delta)
     from ..game import combat as combat_mod
     base = copy.deepcopy(run.state)
+    # сколько сырья нашлось — решает сервер по таблице глубин (мастер называет только тип)
+    delta = loot.roll_loot(base, delta, boss_turn=bosses.killed_in_delta(base, delta))
+    offered = dict(delta.get("resources_add") or {})
+    pack_before = dict((base.get("backpack") or {}).get("res") or {})
     delta, ward_note = combat_mod.absorb_with_ward(base, delta, result.get("rolls") or [])
     new_state = state_mod.apply_delta(base, delta)
     new_state = art.apply_transitions(run.state, new_state)
     combat_note = combat_mod.apply(new_state, delta.get("combat"), new_state.get("depth", 1))
-    for note in (ward_note, combat_note):
+    loot_note = ""
+    if offered:
+        pack_after = (new_state.get("backpack") or {}).get("res") or {}
+        loot_note = loot.pack_note(pack_before, pack_after, offered)
+        loot.leave_on_floor(new_state, pack_before, pack_after, offered)
+    for note in (loot_note, ward_note, combat_note):
         if note:
             result["narration"] = result.get("narration", "").rstrip() + "\n\n" + note
     if new_state.get("level", 1) > level_before:
