@@ -195,7 +195,9 @@ button {
   cursor: pointer;
   text-shadow: inherit;
 }
-button:hover, button:focus-visible { background: var(--amber-faint); outline: none; }
+button:focus-visible { background: var(--amber-faint); outline: none; }
+/* на сенсорном экране «наведение» залипает после касания — подсветка только там, где есть мышь */
+@media (hover: hover) { button:hover { background: var(--amber-faint); } }
 button:active { background: var(--amber-dim); color: var(--bg); }
 button:disabled { opacity: 0.35; cursor: default; }
 button.primary { border-color: var(--amber); font-weight: 700; }
@@ -430,6 +432,7 @@ input::placeholder { color: var(--amber-faint); }
 .pack-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .expedition { margin-top: 8px; }
 .ward { letter-spacing: -2px; }
+/* тренировочный бой с чучелом (DummyFight) */
 .combat { margin-top: 6px; border: 1px dashed var(--amber-dim); padding: 6px; }
 .combat-row { display: grid; grid-template-columns: 26px 1fr 60px 44px; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; }
 .combat-row.enemy { color: var(--danger); }
@@ -438,6 +441,79 @@ input::placeholder { color: var(--amber-faint); }
 .combat-row .hpbar { height: 5px; border: 1px solid var(--amber-faint); }
 .combat-row .hpbar i { display: block; height: 100%; background: currentColor; }
 .combat-row .hpnum { text-align: right; }
+/* --- Бой: пиксельные рамки (ступенчатые углы из box-shadow), сегментные полосы здоровья --- */
+.battle {
+  --px: 2px;
+  margin: 8px var(--px) var(--px);
+  padding: 6px 8px;
+  background: #0d0703;
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--amber-dim), 0 var(--px) 0 0 var(--amber-dim),
+    calc(-1 * var(--px)) 0 0 0 var(--amber-dim), var(--px) 0 0 0 var(--amber-dim);
+}
+.battle-head { display: flex; justify-content: space-between; align-items: baseline; letter-spacing: 2px; font-weight: 700; font-size: 13px; }
+.battle-round { color: var(--amber-dim); font-size: 11px; }
+
+.init-strip { display: flex; gap: 4px; overflow-x: auto; margin: 5px 0 6px; padding-bottom: 2px; scrollbar-width: none; }
+.init-strip::-webkit-scrollbar { display: none; }
+.init-chip { flex: none; font-size: 11px; padding: 1px 6px 1px 0; border: 1px solid var(--amber-faint); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.init-chip b { display: inline-block; min-width: 20px; margin-right: 5px; padding: 0 3px; text-align: center; background: var(--amber-faint); color: var(--amber); }
+.init-chip.enemy { color: var(--danger); border-color: #5a2000; }
+.init-chip.enemy b { background: #3a1500; color: var(--danger); }
+.init-chip.you { border-color: var(--amber); }
+.init-chip.you b { background: var(--amber); color: var(--bg); text-shadow: none; }
+.init-chip.aim { border-color: var(--danger); }
+
+.foes { display: flex; gap: 8px; overflow-x: auto; padding: 2px; scrollbar-width: none; }
+.foes::-webkit-scrollbar { display: none; }
+.foe-card {
+  flex: 1 0 96px; max-width: 150px; min-width: 96px;
+  display: flex; flex-direction: column; gap: 3px; padding: 4px;
+  text-align: left; color: var(--danger); background: #120802;
+  border: 2px solid #5a2000; font-size: 11px; line-height: 1.2;
+}
+.foe-card:focus-visible { background: #1d0c03; }
+@media (hover: hover) { .foe-card:hover { background: #1d0c03; } }
+.foe-card:active { background: #2a1004; color: var(--danger); }
+.foe-card.selected { border-color: var(--danger); box-shadow: 0 0 0 2px #0d0703, 0 0 0 4px #5a2000; }
+.foe-card.hit { animation: foe-shake 0.35s steps(4) 2; }
+.foe-portrait { position: relative; display: block; height: 54px; overflow: hidden; background: #000; }
+.foe-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%; filter: sepia(0.2) saturate(1.3) hue-rotate(-12deg); }
+.foe-card.hit .foe-portrait img { filter: brightness(2.2) saturate(0) ; }
+.foe-glyph { display: grid; place-items: center; height: 100%; font-size: 30px; }
+.foe-init { position: absolute; left: 0; top: 0; padding: 0 4px; font-size: 10px; font-weight: 700; background: #3a1500; color: var(--danger); }
+.foe-dmg { position: absolute; right: 4px; top: 18px; font-size: 18px; font-weight: 700; color: #fff0c0; text-shadow: 2px 2px 0 #000, 0 0 8px var(--danger); animation: dmg-rise 1.3s steps(8) forwards; }
+.foe-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foe-hp { color: var(--amber-dim); font-size: 10px; text-align: right; }
+
+/* полоса из «пикселей»: заливка нарезана на сегменты по 6px */
+.px-bar { position: relative; display: block; height: 8px; background: #1a0d02; border: 1px solid var(--amber-faint); }
+.px-bar i {
+  display: block; height: 100%; transition: width 0.6s steps(6);
+  background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px);
+}
+.px-bar.enemy { color: var(--danger); border-color: #5a2000; }
+.px-bar.ally { color: var(--amber); }
+.px-bar.low { color: var(--danger); animation: pulse 1.2s infinite; }
+
+.allies { display: grid; gap: 3px; margin-top: 8px; }
+.ally-row { display: grid; grid-template-columns: minmax(0, 1fr) 42% 46px; gap: 6px; align-items: center; font-size: 12px; }
+.ally-row.you .ally-name { font-weight: 700; }
+.ally-row.hit { animation: foe-shake 0.35s steps(4) 2; }
+.ally-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ally-hp { text-align: right; color: var(--amber-dim); }
+
+.battle-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+.battle-actions button { padding: 7px 2px; font-size: 12px; border-width: 2px; line-height: 1.15; }
+.battle-actions button small { display: block; font-size: 9px; color: var(--amber-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.battle-actions button:disabled { opacity: 0.4; }
+.battle-hint { color: var(--amber-dim); font-size: 10px; margin-top: 5px; }
+
+@keyframes foe-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes dmg-rise { 0% { opacity: 0; transform: translateY(8px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }
+@media (prefers-reduced-motion: reduce) {
+  .foe-card.hit, .ally-row.hit, .foe-dmg { animation: none; }
+}
 
 /* лист персонажа и рюкзак на телефоне: прокручиваются сами, а не выталкивают ленту и ввод за экран */
 .sheet, .pack { max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--amber-faint) transparent; }

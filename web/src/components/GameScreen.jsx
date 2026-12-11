@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import DiceOverlay from './DiceOverlay.jsx'
 import { useBack } from '../platform.js'
 import SceneArt from './SceneArt.jsx'
+import CombatPanel from './CombatPanel.jsx'
 import { gearStats, SLOT_RU, WEAR } from './Cost.jsx'
 
 const STAT_RU = { STR: 'СИЛ', DEX: 'ЛОВ', CON: 'ВЫН', INT: 'ИНТ', WIS: 'МДР', CHA: 'ХАР' }
@@ -159,20 +160,8 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
           {showInv ? '▾' : '▸'} персонаж и снаряжение ({s.inventory.length})
           {(s.stat_points > 0 || s.talent_points > 0) && <b> · ⬆ прокачка!</b>}
         </button>
-        {combat && (
-          <div className="combat">
-            <div className="muted" style={{ fontSize: 12 }}>⚔ БОЙ · раунд {combat.round} · очередь по инициативе</div>
-            {(combat.order || []).map((e, i) => (
-              <div key={e.name + i} className={`combat-row ${e.side}${e.you ? ' you' : ''}`}>
-                <span className="init">{e.init}</span>
-                <span className="who">{e.side === 'enemy' ? '☠' : e.you ? '★' : '⚔'} {e.name}</span>
-                <span className="hpbar"><i style={{ width: `${Math.max(0, Math.round(100 * (e.hp || 0) / (e.max_hp || 1)))}%` }} /></span>
-                <span className="hpnum">{e.hp}/{e.max_hp}</span>
-              </div>
-            ))}
-            <div className="muted" style={{ fontSize: 11 }}>Ты командуешь всеми своими: пиши приказы соратникам в одном сообщении.</div>
-          </div>
-        )}
+        {combat && <CombatPanel combat={combat} state={s} busy={busy} onAct={submit}
+          holdMs={log[log.length - 1]?.justArrived && log[log.length - 1]?.rolls?.length ? 1800 : 0} />}
         {!combat && (s.party || []).length > 0 && (
           <div className="inv" style={{ marginTop: 4 }}>
             {s.party.map((m) => (
