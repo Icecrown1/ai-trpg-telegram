@@ -211,6 +211,7 @@ def city_payload(db: Session, city: City, user: User) -> dict:
         "gear_slots": {k: v for k, v in GEAR_SLOTS.items()},
         "seeker_slots": seeker_slots(city.buildings),
         "flags": city.flags or {},
+        "trophies": __import__("server.game.bosses", fromlist=["trophies"]).trophies(city.flags or {}),
     }
 
 

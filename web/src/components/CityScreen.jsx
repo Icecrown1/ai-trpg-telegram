@@ -34,6 +34,16 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
           <span>ДРУЖИНА <b>{comps.length}/{city.companion_slots}</b></span>
           <span>ПОПЫТКИ <b>{city.runs_left}/{city.runs_per_window}</b></span>
         </div>
+        {city.trophies?.length > 0 && (
+          <div className="trophies" title="Хозяева подземелий. Убей и вернись живым — голова встанет на площади">
+            <span className="muted">ПАСТЫРИ ТЬМЫ</span>
+            {city.trophies.map((t) => (
+              <span key={t.dungeon} className={t.defeated ? 'trophy done' : 'trophy'}>
+                {t.defeated ? '☠' : '·'} {t.boss}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {tutorial && (

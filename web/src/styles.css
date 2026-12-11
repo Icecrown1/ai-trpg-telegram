@@ -153,6 +153,10 @@ body {
 .stats b { color: var(--amber); }
 .stats .low { color: var(--danger); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
+/* три хозяина подземелий: серые, пока живы; яркие, когда голова на площади */
+.trophies { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; margin-top: 6px; }
+.trophy { color: var(--amber-dim); }
+.trophy.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
 .hp-bar {
   width: 100%;
   height: 6px;
