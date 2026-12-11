@@ -31,6 +31,21 @@ def credited(state: dict, dungeon_id: str) -> bool:
     return bool(flags.get("boss_defeated")) and flags.get("boss_engaged") == boss
 
 
+def killed_in_delta(state: dict, delta: dict) -> bool:
+    """Падёт ли босс в этом ходе (до применения дельты): для щедрой добычи на ходу победы."""
+    delta = delta or {}
+    hp = ((delta.get("combat") or {}).get("enemy_hp")) or {}
+    for e in (state.get("combat") or {}).get("order", []):
+        if e.get("side") == "enemy" and is_boss(e.get("id")) and e.get("name") in hp:
+            try:
+                if int(e.get("hp", 0)) + int(hp[e["name"]]) <= 0:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return bool((delta.get("flags") or {}).get("boss_defeated")) and \
+        bool((state.get("flags") or {}).get("boss_engaged"))
+
+
 def boss_name(dungeon_id: str) -> str:
     return bestiary.get(BOSSES[dungeon_id])["name"]
 

@@ -147,34 +147,3 @@ def reroute_materials(delta: dict) -> dict:
 MIN_DEPTH = {"iron": 2, "wood_hard": 2, "ash_essence": 2, "mithril": 3, "wood_enchanted": 3,
              "soul_shard": 3, "living_gold": 5}
 _DOWNGRADE = {"iron": "stone", "wood_hard": "wood", "mithril": "iron", "wood_enchanted": "wood_hard"}
-TURN_CAP = {1: 2, 2: 3}  # максимум единиц сырья за один ход на мелких глубинах
-
-
-def clamp_by_depth(delta: dict, depth: int) -> dict:
-    """Сырьё не по глубине — понижается до простого или отбрасывается; за ход — не больше лимита."""
-    d = dict(delta or {})
-    add = d.get("resources_add")
-    if not isinstance(add, dict) or not add:
-        return d
-    depth = max(1, int(depth or 1))
-    out = {}
-    for rid, cnt in add.items():
-        try:
-            cnt = max(0, int(cnt))
-        except (TypeError, ValueError):
-            continue
-        while rid and MIN_DEPTH.get(rid, 1) > depth:
-            rid = _DOWNGRADE.get(rid)
-        if rid:
-            out[rid] = out.get(rid, 0) + cnt
-    cap = TURN_CAP.get(depth)
-    if cap:
-        total, capped = 0, {}
-        for rid, cnt in out.items():
-            take = min(cnt, cap - total)
-            if take > 0:
-                capped[rid] = take
-                total += take
-        out = capped
-    d["resources_add"] = out
-    return d
