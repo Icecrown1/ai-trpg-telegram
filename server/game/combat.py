@@ -71,6 +71,9 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
     combat = state.get("combat")
     if isinstance(cdelta, dict) and isinstance(cdelta.get("start"), list) and cdelta["start"]:
         foes = [e for e in (_enemy_entry(r, depth) for r in cdelta["start"][:8]) if e]
+        for f in foes:  # босс вступил в бой — его победу можно будет засчитать (см. bosses.py)
+            if (_bestiary.get(f.get("id")) or {}).get("boss"):
+                state.setdefault("flags", {})["boss_engaged"] = f["id"]
         if foes:
             if not combat:
                 allies = []
@@ -100,6 +103,11 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                     except (TypeError, ValueError):
                         pass
     if combat:
+        for e in combat["order"]:  # сервер сам видел, как пал босс
+            if (e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0
+                    and (_bestiary.get(e.get("id")) or {}).get("boss")):
+                state.setdefault("flags", {})["boss_killed"] = e["id"]
+                notes.append(f"☠ {e['name']} повержен.")
         combat["order"] = [e for e in _sync_allies(state, combat["order"])
                            if not (e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0)]
         enemies_left = any(e.get("side") == "enemy" for e in combat["order"])

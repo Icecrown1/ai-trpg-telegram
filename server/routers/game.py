@@ -9,7 +9,7 @@ from ..models import User, Run, Turn, City, Seeker
 from ..auth import get_player
 from ..config import (MAX_TURNS_PER_RUN, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
                       RUNS_PER_WINDOW, RUN_WINDOW_HOURS)
-from ..game import rules, state as state_mod, master, torch
+from ..game import rules, state as state_mod, master, torch, bosses
 from ..game.dungeons import DUNGEONS, get_dungeon, DEFAULT_DUNGEON
 
 router = APIRouter(prefix="/api", tags=["game"])
@@ -267,6 +267,14 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         for f in ("dwarf_saved", "mage_saved"):
             if (new_state.get("flags") or {}).get(f):
                 cflags[f] = True
+        # хозяин подземелья пал, и искатель вернулся рассказать — голова на площади навсегда
+        dungeon_id = run.dungeon or DEFAULT_DUNGEON
+        if bosses.credited(new_state, dungeon_id) and not cflags.get(bosses.city_flag(dungeon_id)):
+            cflags[bosses.city_flag(dungeon_id)] = True
+            heads = len(bosses.defeated(cflags))
+            result["narration"] = (result.get("narration", "").rstrip() +
+                f"\n\n☠ Голова хозяина {get_dungeon(dungeon_id)['name']} выставлена на площади. "
+                f"Город помнит: {heads} из {len(bosses.BOSSES)}.")
         if user.total_runs >= 2:
             cflags.setdefault("barman_dead", True)  # старик не дождался третьей ходки
         city.flags = cflags
@@ -445,7 +453,8 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
         db.flush()
     cflags = city.flags or {}
     char["world"] = {"dwarf_saved": bool(cflags.get("dwarf_saved")),
-                     "mage_saved": bool(cflags.get("mage_saved"))}
+                     "mage_saved": bool(cflags.get("mage_saved")),
+                     "bosses_defeated": bosses.defeated(cflags)}
     seeker.status = "in_run"
     # с искателем идут выбранные соратники (по умолчанию — все); остальные ждут в таверне
     pool = list(city.companions or [])

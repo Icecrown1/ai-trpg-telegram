@@ -338,6 +338,16 @@ def _floor_brief(state: dict):
             "снаряжение": [g.get("name") for g in f.get("gear") or []]}
 
 
+def _bosses_brief(state: dict) -> dict:
+    """Хозяева подземелий, павшие в прошлых забегах: повторной схватки с ними нет."""
+    from .bosses import BOSSES
+    from .bestiary import get as _creature
+    gone = set((state.get("world") or {}).get("bosses_defeated") or [])
+    return {f"{_creature(b)['name']} (хозяин: {d})":
+            "ПОВЕРЖЕН прежним искателем — логово пустует, не выводи его снова; добыча логова уже вынесена"
+            for d, b in BOSSES.items() if d in gone}
+
+
 def _state_brief(state: dict) -> str:
     return json.dumps(
         {
@@ -386,6 +396,7 @@ def _state_brief(state: dict) -> str:
                 if (state.get("world") or {}).get("dwarf_saved") else "НЕ спасён — ждёт в цепях у горна",
                 "Финеус (маг, Обитель)": "спасён, живёт в городе"
                 if (state.get("world") or {}).get("mage_saved") else "НЕ спасён — ждёт в клетке",
+                **_bosses_brief(state),
             },
             "ход_забега": state.get("turn_no"),
         },
