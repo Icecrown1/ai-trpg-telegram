@@ -294,12 +294,15 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         city.gold = (city.gold or 0) + profit
         result["narration"] = (result.get("narration", "").rstrip() +
             f"\n\n💰 В казну: +{profit} зол." + (f" (дорожные {start_gold} не в счёт)" if start_gold else ""))
-        # выжившие соратники возвращаются в таверну с +1 преданности
+        # выжившие соратники возвращаются в таверну с +1 преданности (и званием — loyalty.py)
+        from ..game import loyalty
         back = []
         for m in new_state.get("party", []):
-            m = dict(m)
-            m["loyalty"] = int(m.get("loyalty", 0)) + 1
-            m["hp"] = m.get("max_hp", m.get("hp", 8))
+            m = loyalty.come_home(m)
+            if m["rank"] != loyalty.rank(m["loyalty"] - 1):
+                result["narration"] = (result.get("narration", "").rstrip() +
+                    f"\n\n🤝 {m.get('name')} теперь {m['rank']}: {m['max_hp']} здоровья"
+                    + (" и прикроет тебя собой от смертельного удара." if m["rank"] == "побратим" else ", бьёт крепче."))
             back.append(m)
         city.companions = (list(city.companions or []) + back)
         # сюжетные флаги, пережившие подземелье
@@ -316,8 +319,12 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
             result["narration"] = (result.get("narration", "").rstrip() +
                 f"\n\n☠ Голова хозяина {get_dungeon(dungeon_id)['name']} выставлена на площади. "
                 f"Город помнит: {heads} из {len(bosses.BOSSES)}.")
-        if user.total_runs >= 2:
-            cflags.setdefault("barman_dead", True)  # старик не дождался третьей ходки
+        if user.total_runs >= 2 and not cflags.get("barman_dead"):
+            # Б-9: смерть Одо — сцена, а не скрытый таймер; таверна переходит к подмастерью
+            cflags["barman_dead"] = True
+            result["narration"] = (result.get("narration", "").rstrip() +
+                "\n\n🕯 В таверне тихо. Старый Одо не дождался тебя: умер за стойкой, с тряпкой в руке. "
+                "Подмастерье Пип теперь хозяин — и хочет расширить зал (Таверна ур. 2 открыта).")
         city.flags = cflags
         _finish_seeker(db, run, died=False, final_state=new_state)
 
@@ -562,7 +569,7 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     early = _early_exit_note(st, run.turn_count, player_text)
     if early:
         player_text = player_text + early
-    player_text += torch.master_note(run.turn_count)
+    player_text += torch.master_note(run.turn_count, st)
     from ..game import pacing, retreat
     player_text += pacing.director_note(st, body.text.strip())
     # бегство из боя: проверку ЛОВ бросает сервер до мастера, исход обязателен для него

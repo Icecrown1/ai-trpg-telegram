@@ -18,12 +18,21 @@ def is_last_turn(turn_count: int) -> bool:
     return turns_left(turn_count) <= 1
 
 
-def master_note(turn_count: int) -> str:
+def has_candle(state: dict | None) -> bool:
+    """Огарок неугасимой свечи в инвентаре: выход во тьме без потерь."""
+    from .artifacts import ARTIFACTS
+    return ARTIFACTS["eternal_candle"]["name"] in ((state or {}).get("inventory") or [])
+
+
+def master_note(turn_count: int, state: dict | None = None) -> str:
     """Подсказка мастеру в последние ходы: напомнить о факеле и ближайшем выходе."""
     left = turns_left(turn_count)
     if left > TORCH_WARN_TURNS:
         return ""
     if left <= 1:
+        if has_candle(state):
+            return ("\n\n[для мастера: факел гаснет В ЭТОМ ходу, но Огарок неугасимой свечи разгорается сам. "
+                    "Опиши это; после хода сервер выведет искателя наружу со всей ношей. extracted не ставь.]")
         return ("\n\n[для мастера: факел гаснет В ЭТОМ ходу. Опиши, как свет умирает; после хода сервер "
                 "сам выведет искателя наружу вслепую. extracted не ставь.]")
     return (f"\n\n[для мастера: факел догорает — осталось {left} ходов до темноты. Вплети это в сцену "
@@ -32,6 +41,9 @@ def master_note(turn_count: int) -> str:
 
 def force_exit(state: dict) -> str:
     """Тьма: половина рюкзака остаётся во мраке. Возвращает строку для повествования."""
+    if has_candle(state):
+        return ("\n\n🕯 Факел гаснет — и огарок в кармане разгорается сам, ровно и без копоти. "
+                "По его свету ты выносишь наверх всё, что добыл.")
     bp = state.get("backpack") or {}
     res = bp.get("res") or {}
     lost = {}

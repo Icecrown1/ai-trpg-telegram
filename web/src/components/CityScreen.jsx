@@ -129,7 +129,7 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
             {comps.length === 0 && <p className="muted">Пока никого. Столы таверны ждут.</p>}
             {comps.map((c) => (
               <span key={c.name} className="inv-item">
-                {c.name} · {c.cls_name} · ❤{c.hp}/{c.max_hp} · верность {c.loyalty}
+                {c.name} · {c.cls_name} · ❤{c.hp}/{c.max_hp} · верность {c.loyalty}{c.rank && c.rank !== 'наёмник' ? ` · ${c.rank}` : ''}
               </span>
             ))}
             {comps.length > 0 && (

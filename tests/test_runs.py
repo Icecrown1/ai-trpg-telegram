@@ -144,3 +144,13 @@ def test_successful_retreat_through_api_takes_no_damage(h, monkeypatch):
     st = r["state"]
     assert st["hp"] == st["max_hp"] and st.get("combat") is None
     assert r["last"]["rolls"][0]["kind"] == "retreat"
+
+
+def test_eternal_candle_keeps_the_haul_when_the_torch_dies():
+    st = {"inventory": ["Огарок неугасимой свечи"], "backpack": {"res": {"leather": 4, "iron": 1}}}
+    note = torch.force_exit(st)
+    assert st["backpack"]["res"] == {"leather": 4, "iron": 1} and "огарок" in note
+    assert "Огарок" in torch.master_note(MAX_TURNS_PER_RUN - 1, st)
+    plain = {"inventory": [], "backpack": {"res": {"leather": 4}}}
+    torch.force_exit(plain)
+    assert plain["backpack"]["res"] == {"leather": 2}

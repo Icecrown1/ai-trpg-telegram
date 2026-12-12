@@ -162,8 +162,8 @@ def settle_enemies(state: dict, delta: dict, rolls: list) -> dict:
     cd = dict(d.get("combat") or {}) if isinstance(d.get("combat"), dict) else {}
     told = {k: v for k, v in (cd.get("enemy_hp") or {}).items()} if isinstance(cd.get("enemy_hp"), dict) else {}
     dealt = _dmg(rolls, ("player",)) + _dmg(rolls, (None,))
-    allies = len([m for m in state.get("party") or [] if int(m.get("hp", 0) or 0) > 0])
-    cap = dealt + 6 * allies
+    from .loyalty import allowance
+    cap = dealt + sum(allowance(m) for m in state.get("party") or [] if int(m.get("hp", 0) or 0) > 0)
     killed = {r.get("target") for r in rolls or [] if r.get("instant_kill")}
     order = list(combat.get("order") or []) + list(cd.get("start") or [])
     foes = {e.get("name"): e for e in order if e.get("side", "enemy") == "enemy"}
