@@ -10,7 +10,7 @@ GM_PROVIDER = os.getenv("GM_PROVIDER", "anthropic").strip().lower()
 
 # --- Models ---
 GM_MODEL = os.getenv("GM_MODEL", "claude-haiku-4-5")
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-terra")  # gpt-5-mini снят OpenAI 11.12.2026
 # Telegram ID админов через запятую (в dev-режиме админ всегда)
 ADMIN_TG_IDS = {int(x) for x in os.getenv("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x}
 
