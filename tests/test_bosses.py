@@ -11,8 +11,15 @@ SEEKER = {"name": "Убийца", "race": "dwarf", "class": "fighter", "dungeon"
 PRIEST = {"name": "Пепельный Жрец", "id": "ash_priest", "hp": 45}
 
 
+# честный удар: сервер снимает с врага не больше брошенного (server/game/numbers.py)
+KILL_ROLLS = [{"kind": "player_attack", "success": True, "target": "ash_priest"},
+              {"kind": "damage", "by": "player", "total": 99, "target": "ash_priest"}]
+
+DOOM = [{"kind": "damage", "by": "hazard", "total": 999}]  # обвал: урон по броску
+
+
 def _scene(delta=None, **extra):
-    return {"narration": "Пепел.", "suggested_actions": [], "rolls": [],
+    return {"narration": "Пепел.", "suggested_actions": [], "rolls": extra.pop("rolls", []),
             "state_delta": delta or {}, "scene_art": None, **extra}
 
 
@@ -48,7 +55,7 @@ def test_city_lists_three_bosses_alive(h):
 def test_kill_seen_by_server_and_extraction_credits_city(h, monkeypatch):
     r = _play(h, monkeypatch, [
         _scene({"combat": {"start": [PRIEST]}}),
-        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}),
+        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}, rolls=KILL_ROLLS),
         _scene(extracted=True),
     ])
     assert r["status"] == "extracted"
@@ -61,9 +68,9 @@ def test_kill_seen_by_server_and_extraction_credits_city(h, monkeypatch):
 def test_kill_without_returning_alive_does_not_count(h, monkeypatch):
     r = _play(h, monkeypatch, [
         _scene({"combat": {"start": [PRIEST]}}),
-        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}),
-        _scene({"hp": -999}),  # очко судьбы спасает один раз
-        _scene({"hp": -999}, game_over=True, death_cause="обвал"),
+        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}, rolls=KILL_ROLLS),
+        _scene({"hp": -999}, rolls=DOOM),  # очко судьбы спасает один раз
+        _scene({"hp": -999}, rolls=DOOM, game_over=True, death_cause="обвал"),
     ])
     assert r["status"] == "dead"
     assert not _trophy(h)
@@ -90,7 +97,7 @@ def test_master_flag_after_engaging_the_boss_counts(h, monkeypatch):
 def test_next_run_tells_master_the_boss_is_gone(h, monkeypatch):
     _play(h, monkeypatch, [
         _scene({"combat": {"start": [PRIEST]}}),
-        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}),
+        _scene({"combat": {"enemy_hp": {"Пепельный Жрец": -99}}}, rolls=KILL_ROLLS),
         _scene(extracted=True),
     ])
     seen = {}

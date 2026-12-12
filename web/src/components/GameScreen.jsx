@@ -23,8 +23,8 @@ function Roll({ r }) {
   return (
     <span className={`roll ${cls}`}>
       {r.reason && <>{r.reason}: </>}
-      {r.count}d{r.sides}
-      {modStr} → [{r.rolls.join(', ')}]{modStr} = <b>{r.total}</b>
+      {r.spec ? r.spec : <>{r.count}d{r.sides}{modStr}</>}
+      {' '}→ [{r.rolls.join(', ')}]{modStr} = <b>{r.total}</b>
       {hasDc && <> против СЛ {r.dc} — <b>{r.success ? 'УСПЕХ' : 'ПРОВАЛ'}</b></>}
     </span>
   )

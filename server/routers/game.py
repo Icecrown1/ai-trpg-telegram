@@ -161,9 +161,17 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game.resources import reroute_materials
     from ..game import loot
     delta = reroute_materials(result.get("state_delta") or {})
+    # честные числа: урон по броскам, золото по таблице глубины, опыт за исходы — всё сервер
+    from ..game import numbers
+    rolls = result.get("rolls") or []
+    delta = numbers.settle_hp(run.state, delta, rolls)
+    delta = numbers.settle_enemies(run.state, delta, rolls)
+    delta = numbers.settle_gold(run.state, delta, boss_turn=bosses.killed_in_delta(run.state, delta))
+    delta.pop("xp", None)
     delta = art.adjust_delta(run.state, delta)
     from ..game import combat as combat_mod
     base = copy.deepcopy(run.state)
+    base.pop(numbers.CTX, None)
     # сколько сырья нашлось — решает сервер по таблице глубин (мастер называет только тип)
     delta = loot.roll_loot(base, delta, boss_turn=bosses.killed_in_delta(base, delta))
     offered = dict(delta.get("resources_add") or {})
@@ -175,6 +183,12 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     # режиссёр темпа: было ли в ходе событие (находка, бой, спуск, встреча) — копим затишье
     from ..game import pacing
     pacing.record(run.state, new_state, delta, offered)
+    killed = new_state.pop("_killed", None) or []
+    gained = numbers.turn_xp(run.state, new_state, rolls, killed)
+    new_state["max_depth"] = max(int(run.state.get("max_depth") or run.state.get("depth") or 1),
+                                 int(new_state.get("depth", 1) or 1))
+    if gained:
+        new_state = state_mod.apply_delta(new_state, {"xp": gained})
     # карта яруса: где побывал и куда ходил — пишет сервер, мастер ничего нового не делает
     from ..game import mapper
     mapper.record(run.state, new_state, player_input, result.get("scene_art"))
@@ -264,6 +278,9 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         city = _get_or_create_city(db, user)
         cres = dict(city.resources or {})
         hauled = (new_state.get("backpack") or {}).get("res", {}) or {}
+        # опыт за вынесенное: живым дойти до света с добычей — главное умение искателя
+        new_state = state_mod.apply_delta(new_state, {"xp": numbers.turn_xp(
+            new_state, new_state, [], [], hauled=sum(int(v) for v in hauled.values()), extracted=True)})
         for rid, cnt in hauled.items():
             cres[rid] = cres.get(rid, 0) + int(cnt)
         city.resources = cres

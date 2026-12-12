@@ -118,3 +118,12 @@ def test_pacing_director_reaches_master_after_quiet_turns(h, monkeypatch):
     assert r.json()["state"]["pace"]["quiet"] >= 4
     # игрок не видит пометку: в его ход записан только его текст
     assert "режиссёр" not in r.json()["last"].get("player_input", "")
+
+
+def test_master_cannot_hand_out_xp_or_gold(h, monkeypatch):
+    monkeypatch.setattr(master, "run_turn", lambda *a, **k: _scene({"xp": 500, "gold": 999, "hp": -8}))
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    st = client.post(f"/api/run/{run_id}/turn", json={"text": "обыскиваю зал"}, headers=h).json()["state"]
+    assert st["xp"] == 0 and st["level"] == 1          # опыт — только за исходы
+    assert 30 + 3 <= st["gold"] <= 30 + 8              # ярус 1: 1d6+2 поверх дорожных 30
+    assert st["hp"] == st["max_hp"]                    # урон без броска не проходит
