@@ -108,7 +108,7 @@ export default function Expedition({ city, dungeon, busy, onChest, onEnter, onNe
           {comps.length === 0 && <p className="muted">Дружины нет — пойдёшь один. Нанять можно в таверне.</p>}
           {comps.map((c) => (
             <label key={c.name} className="pack-row" style={{ cursor: 'pointer' }}>
-              <span>{party.includes(c.name) ? '☑' : '☐'} {c.name} · {c.cls_name} · ❤{c.hp}/{c.max_hp} · верность {c.loyalty}</span>
+              <span>{party.includes(c.name) ? '☑' : '☐'} {c.name} · {c.cls_name} · ❤{c.hp}/{c.max_hp} · верность {c.loyalty}{c.rank && c.rank !== 'наёмник' ? ` · ${c.rank}` : ''}</span>
               <input type="checkbox" checked={party.includes(c.name)} onChange={() => toggle(c.name)}
                 style={{ display: 'none' }} />
             </label>

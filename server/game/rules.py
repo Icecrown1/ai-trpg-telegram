@@ -67,6 +67,14 @@ RACES = {
 }
 
 
+def level_hp(state: dict) -> int:
+    """Прибавка здоровья за уровень: средний кубик хитов класса (вверх) + ВЫН, не меньше 1.
+    Маг d4 → 3, плут d6 → 4, клирик d8 → 5, воин d10 → 6 (до ВЫН)."""
+    die = int((CLASSES.get(state.get("class")) or {}).get("hit_die", 8))
+    con = int((state.get("stats") or {}).get("CON", 10) or 10)
+    return max(1, die // 2 + 1 + mod(con))
+
+
 def mod(score: int) -> int:
     """Classic ability modifier."""
     return (score - 10) // 2

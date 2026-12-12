@@ -12,6 +12,7 @@ from ..config import (ANTHROPIC_API_KEY, OPENAI_API_KEY, GM_PROVIDER,
                       GM_MODEL, SUMMARY_MODEL, MAX_TOKENS_TURN,
                       GM_PROOFREAD, OPENAI_REASONING)
 from ..dice import roll
+from . import loyalty as _loyalty
 from .prompts import SYSTEM_PROMPT, SUMMARY_PROMPT
 from .dungeons import get_dungeon, DEFAULT_DUNGEON
 from .resources import res_brief, backpack_load, stack_of
@@ -376,7 +377,10 @@ def _state_brief(state: dict) -> str:
             "сцена": state.get("scene", {}),
             "партия": [
                 {"имя": m.get("name"), "класс": m.get("cls"),
-                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0)}
+                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0),
+                 "звание": _loyalty.rank(m.get("loyalty")),
+                 **({"правило": _loyalty.RULES[_loyalty.rank(m.get("loyalty"))]}
+                    if _loyalty.rank(m.get("loyalty")) in _loyalty.RULES else {})}
                 for m in state.get("party", [])
             ],
             "защита": defense(state),
