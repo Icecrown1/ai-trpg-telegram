@@ -164,6 +164,9 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     # честные числа: урон по броскам, золото по таблице глубины, опыт за исходы — всё сервер
     from ..game import numbers
     rolls = result.get("rolls") or []
+    from ..game import retreat
+    delta, rolls, retreat_note = retreat.settle(run.state, delta, rolls)
+    result["rolls"] = rolls
     delta = numbers.settle_hp(run.state, delta, rolls)
     delta = numbers.settle_enemies(run.state, delta, rolls)
     delta = numbers.settle_gold(run.state, delta, boss_turn=bosses.killed_in_delta(run.state, delta))
@@ -172,6 +175,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game import combat as combat_mod
     base = copy.deepcopy(run.state)
     base.pop(numbers.CTX, None)
+    base.pop(retreat.KEY, None)
     # сколько сырья нашлось — решает сервер по таблице глубин (мастер называет только тип)
     delta = loot.roll_loot(base, delta, boss_turn=bosses.killed_in_delta(base, delta))
     offered = dict(delta.get("resources_add") or {})
@@ -197,7 +201,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         pack_after = (new_state.get("backpack") or {}).get("res") or {}
         loot_note = loot.pack_note(pack_before, pack_after, offered)
         loot.leave_on_floor(new_state, pack_before, pack_after, offered)
-    for note in (loot_note, ward_note, combat_note):
+    for note in (retreat_note, loot_note, ward_note, combat_note):
         if note:
             result["narration"] = result.get("narration", "").rstrip() + "\n\n" + note
     if new_state.get("level", 1) > level_before:
@@ -559,8 +563,11 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     if early:
         player_text = player_text + early
     player_text += torch.master_note(run.turn_count)
-    from ..game import pacing
+    from ..game import pacing, retreat
     player_text += pacing.director_note(st, body.text.strip())
+    # бегство из боя: проверку ЛОВ бросает сервер до мастера, исход обязателен для него
+    retreat_note, retreat_roll = retreat.attempt(st, body.text.strip())
+    player_text += retreat_note
     recent = [_TurnView(t) for t in recent]
     _release(db)
     try:
@@ -574,6 +581,8 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
         raise HTTPException(409, "Этот забег уже окончен.")
     if early:
         result["extracted"] = False  # путь перекрыт — уйти в этот ход нельзя
+    if retreat_roll:
+        result["rolls"] = [retreat_roll] + list(result.get("rolls") or [])
     run.state = st  # броски могли пометить флаги (эхо-раковина, засада) — они часть хода
     return _apply_gm_result(db, run, body.text.strip(), result, forced_exit=last_light)
 
