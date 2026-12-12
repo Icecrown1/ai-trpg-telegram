@@ -100,3 +100,47 @@ def test_failed_opening_does_not_burn_an_attempt(h, monkeypatch):
 def test_city_reports_building_max_levels(h):
     city = client.get("/api/city", headers=h).json()
     assert city["building_max"] == {"tavern": 2, "throne": 3, "forge": 3, "mage_tower": 3}
+
+
+def test_pacing_director_reaches_master_after_quiet_turns(h, monkeypatch):
+    seen = []
+
+    def gm(state, summary, recent, text, **k):
+        seen.append(text)
+        return _scene()
+
+    monkeypatch.setattr(master, "run_turn", gm)
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    for _ in range(5):
+        r = client.post(f"/api/run/{run_id}/turn", json={"text": "осматриваю стены"}, headers=h)
+    assert not any("режиссёр" in t for t in seen[:2])  # вступление + 2 тихих хода
+    assert "режиссёр темпа" in seen[-1]
+    assert r.json()["state"]["pace"]["quiet"] >= 4
+    # игрок не видит пометку: в его ход записан только его текст
+    assert "режиссёр" not in r.json()["last"].get("player_input", "")
+
+
+def test_master_cannot_hand_out_xp_or_gold(h, monkeypatch):
+    monkeypatch.setattr(master, "run_turn", lambda *a, **k: _scene({"xp": 500, "gold": 999, "hp": -8}))
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    st = client.post(f"/api/run/{run_id}/turn", json={"text": "обыскиваю зал"}, headers=h).json()["state"]
+    assert st["xp"] == 0 and st["level"] == 1          # опыт — только за исходы
+    assert 30 + 3 <= st["gold"] <= 30 + 8              # ярус 1: 1d6+2 поверх дорожных 30
+    assert st["hp"] == st["max_hp"]                    # урон без броска не проходит
+
+
+def test_successful_retreat_through_api_takes_no_damage(h, monkeypatch):
+    from server.game import retreat
+    import server.dice as dice_mod
+    hits = [{"kind": "enemy_attack", "success": True}, {"kind": "damage", "by": "enemy", "total": 6}]
+    turns = iter([_scene({"combat": {"start": [{"name": "Культист", "id": "cultist", "hp": 9}]}}),
+                  _scene({"hp": -6}, rolls=hits)])
+    monkeypatch.setattr(master, "run_turn", lambda *a, **k: next(turns))
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    client.post(f"/api/run/{run_id}/turn", json={"text": "нападаю"}, headers=h)
+    real = retreat.roll
+    monkeypatch.setattr(retreat, "roll", lambda **k: {**real(**k), "success": True})
+    r = client.post(f"/api/run/{run_id}/turn", json={"text": "Отступаю из боя"}, headers=h).json()
+    st = r["state"]
+    assert st["hp"] == st["max_hp"] and st.get("combat") is None
+    assert r["last"]["rolls"][0]["kind"] == "retreat"

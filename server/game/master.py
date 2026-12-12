@@ -160,6 +160,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
     except (TypeError, ValueError):
         pass
     kind = args.get("kind") or "check"
+    from . import numbers as _numbers
+    if kind == "damage":  # формулу урона выбирает сервер по последней атаке хода
+        return _numbers.damage_roll(args, state)
     stat = args.get("stat")
     reason = args.get("reason", "")
     if kind == "ambush":
@@ -171,6 +174,8 @@ def _exec_roll(args: dict, state: dict) -> dict:
         if args.get("target") in _RECRUIT_HARD:
             dc = 14 if state.get("class") in _FAITH_CLASSES else 18
             reason = f"{reason or 'Переманить на службу'} [культ держит крепко, СЛ {dc}]"
+    if kind == "check":
+        dc = _numbers.floor_dc(kind, dc)  # СЛ ниже 8 ничего не решает
     if stat not in _STAT_RU and sides == 20 and count == 1 and kind in ("check", "ambush", "recruit"):
         stat = _infer_stat(reason)
     stat_mod = 0
@@ -266,6 +271,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
         flags["ambush_ready"] = True
         result["ambush_ready"] = True
     result["kind"] = kind  # для протоколов и разбора
+    if kind == "player_attack":
+        result["target"] = args.get("target")
+    _numbers.note_roll(state, kind, args, result)
     return result
 
 
