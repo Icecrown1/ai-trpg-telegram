@@ -26,7 +26,7 @@ export default function DiceOverlay({ rolls, onDone }) {
       <div style={{ textAlign: 'center' }}>
         <div className="d20"><span>{face}</span></div>
         <p className="muted" style={{ marginTop: 18 }}>
-          {r.reason || 'Бросок'} · d{r.sides}
+          {r.reason || 'Бросок'} · {r.spec || `d${r.sides}`}
         </p>
       </div>
     </div>
