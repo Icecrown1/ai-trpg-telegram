@@ -19,6 +19,10 @@ def _server_version() -> str:
     import subprocess
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent.parent
+    import os
+    sha = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("SOURCE_COMMIT")  # хостинг без .git
+    if sha:
+        return sha[:7]
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], text=True,

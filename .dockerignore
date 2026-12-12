@@ -1,0 +1,10 @@
+.git
+**/node_modules
+web/dist
+web/android
+**/__pycache__
+*.db
+.env
+venv
+tests
+docs
