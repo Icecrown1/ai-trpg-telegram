@@ -100,3 +100,21 @@ def test_failed_opening_does_not_burn_an_attempt(h, monkeypatch):
 def test_city_reports_building_max_levels(h):
     city = client.get("/api/city", headers=h).json()
     assert city["building_max"] == {"tavern": 2, "throne": 3, "forge": 3, "mage_tower": 3}
+
+
+def test_pacing_director_reaches_master_after_quiet_turns(h, monkeypatch):
+    seen = []
+
+    def gm(state, summary, recent, text, **k):
+        seen.append(text)
+        return _scene()
+
+    monkeypatch.setattr(master, "run_turn", gm)
+    run_id = client.post("/api/run/new", json=NEW_SEEKER, headers=h).json()["run_id"]
+    for _ in range(5):
+        r = client.post(f"/api/run/{run_id}/turn", json={"text": "осматриваю стены"}, headers=h)
+    assert not any("режиссёр" in t for t in seen[:2])  # вступление + 2 тихих хода
+    assert "режиссёр темпа" in seen[-1]
+    assert r.json()["state"]["pace"]["quiet"] >= 4
+    # игрок не видит пометку: в его ход записан только его текст
+    assert "режиссёр" not in r.json()["last"].get("player_input", "")

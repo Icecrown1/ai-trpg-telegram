@@ -172,6 +172,9 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     new_state = state_mod.apply_delta(base, delta)
     new_state = art.apply_transitions(run.state, new_state)
     combat_note = combat_mod.apply(new_state, delta.get("combat"), new_state.get("depth", 1))
+    # режиссёр темпа: было ли в ходе событие (находка, бой, спуск, встреча) — копим затишье
+    from ..game import pacing
+    pacing.record(run.state, new_state, delta, offered)
     # карта яруса: где побывал и куда ходил — пишет сервер, мастер ничего нового не делает
     from ..game import mapper
     mapper.record(run.state, new_state, player_input, result.get("scene_art"))
@@ -539,6 +542,8 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     if early:
         player_text = player_text + early
     player_text += torch.master_note(run.turn_count)
+    from ..game import pacing
+    player_text += pacing.director_note(st, body.text.strip())
     recent = [_TurnView(t) for t in recent]
     _release(db)
     try:
