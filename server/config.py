@@ -27,6 +27,9 @@ DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./game.db")
 if DATABASE_URL.startswith("postgres://"):
     # SQLAlchemy needs the +psycopg2/postgresql scheme
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+# SQLAlchemy 2.1 по умолчанию берёт psycopg 3, а у нас psycopg2-binary: драйвер указываем явно
+if DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 # --- Попытки забегов: N за окно часов; трон сокращает окно ---
 RUNS_PER_WINDOW = int(os.getenv("RUNS_PER_WINDOW", "2"))

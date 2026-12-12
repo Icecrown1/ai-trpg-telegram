@@ -13,7 +13,11 @@ jobs:
         run: docker build -t tlk .
       - name: Сервер в образе отвечает
         run: |
-          docker run -d --name tlk -e PORT=8080 -e AUTH_SECRET=ci-only-secret-xxxxxxxxxxxxxxxxxxxxxxxx -p 8080:8080 tlk
+          docker network create ci
+          docker run -d --name pg --network ci -e POSTGRES_PASSWORD=ci postgres:16
+          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 2; done
+          docker run -d --name tlk --network ci -e PORT=8080 -e DATABASE_URL=postgresql://postgres:ci@pg:5432/postgres \
+            -e AUTH_SECRET=ci-only-secret-xxxxxxxxxxxxxxxxxxxxxxxx -p 8080:8080 tlk
           for i in $(seq 1 30); do curl -fsS localhost:8080/api/health && break; sleep 2; done
           curl -fsS localhost:8080/api/health | grep '"frontend_built":true'
           curl -fsS localhost:8080/api/meta > /dev/null
