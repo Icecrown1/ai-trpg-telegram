@@ -120,7 +120,7 @@ def city_payload(db: Session, city: City, user: User) -> dict:
             upgrades[bid] = None
             continue
         if nxt.get("requires_flag") and not (city.flags or {}).get(nxt["requires_flag"]):
-            upgrades[bid] = {"locked": True, "text": "Пока недоступно"}
+            upgrades[bid] = {"locked": True, "text": nxt.get("requires_text") or "Пока недоступно"}
             continue
         cl = cost_list(nxt.get("cost", {}), city.resources or {}, nxt.get("gold", 0), city.gold or 0)
         upgrades[bid] = {

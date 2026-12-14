@@ -12,6 +12,7 @@ from ..config import (ANTHROPIC_API_KEY, OPENAI_API_KEY, GM_PROVIDER,
                       GM_MODEL, SUMMARY_MODEL, MAX_TOKENS_TURN,
                       GM_PROOFREAD, OPENAI_REASONING)
 from ..dice import roll
+from . import loyalty as _loyalty
 from .prompts import SYSTEM_PROMPT, SUMMARY_PROMPT
 from .dungeons import get_dungeon, DEFAULT_DUNGEON
 from .resources import res_brief, backpack_load, stack_of
@@ -160,6 +161,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
     except (TypeError, ValueError):
         pass
     kind = args.get("kind") or "check"
+    from . import numbers as _numbers
+    if kind == "damage":  # формулу урона выбирает сервер по последней атаке хода
+        return _numbers.damage_roll(args, state)
     stat = args.get("stat")
     reason = args.get("reason", "")
     if kind == "ambush":
@@ -171,10 +175,12 @@ def _exec_roll(args: dict, state: dict) -> dict:
         if args.get("target") in _RECRUIT_HARD:
             dc = 14 if state.get("class") in _FAITH_CLASSES else 18
             reason = f"{reason or 'Переманить на службу'} [культ держит крепко, СЛ {dc}]"
+    if kind == "check":
+        dc = _numbers.floor_dc(kind, dc)  # СЛ ниже 8 ничего не решает
     if stat not in _STAT_RU and sides == 20 and count == 1 and kind in ("check", "ambush", "recruit"):
         stat = _infer_stat(reason)
     stat_mod = 0
-    if stat in _STAT_RU:
+    if stat in _STAT_RU and kind != "enemy_attack":  # бьёт враг — характеристики героя ни при чём
         score = int((state.get("stats") or {}).get(stat, 10))
         stat_mod = (score - 10) // 2 + stat_check_bonus(state.get("talents"), stat)
         label = f"{_STAT_RU[stat]} {stat_mod:+d}"
@@ -245,6 +251,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
         result["echo_reroll"] = True
         state.setdefault("flags", {})["echo_used"] = True  # сохранится с состоянием хода
 
+    if kind == "player_attack":
+        result["stat_mod"] = stat_mod  # сила (или ловкость) удара добавится к урону
+
     # Клык из глубин: при попадании сервер сам бросает огненный 1d4
     if "depth_fang" in have and kind == "player_attack" and result.get("success"):
         import secrets as _s2
@@ -266,6 +275,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
         flags["ambush_ready"] = True
         result["ambush_ready"] = True
     result["kind"] = kind  # для протоколов и разбора
+    if kind == "player_attack":
+        result["target"] = args.get("target")
+    _numbers.note_roll(state, kind, args, result)
     return result
 
 
@@ -354,6 +366,9 @@ def _state_brief(state: dict) -> str:
             "имя": state["name"], "раса": state["race"], "класс": state["class"],
             "уровень": state["level"], "xp": state["xp"],
             "hp": f'{state["hp"]}/{state["max_hp"]}', "золото": state["gold"],
+            "очко судьбы": ("есть: смертельный удар оставит героя на 1 HP — не описывай гибель и не "
+                            "ставь game_over, опиши, как он чудом удержался" if int(state.get("fate", 0) or 0) > 0
+                            else "потрачено: следующий смертельный удар убьёт"),
             "характеристики": state["stats"], "инвентарь": state["inventory"],
             "заклинания": state.get("spells", []),
             "таланты": [
@@ -368,7 +383,10 @@ def _state_brief(state: dict) -> str:
             "сцена": state.get("scene", {}),
             "партия": [
                 {"имя": m.get("name"), "класс": m.get("cls"),
-                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0)}
+                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0),
+                 "звание": _loyalty.rank(m.get("loyalty")),
+                 **({"правило": _loyalty.RULES[_loyalty.rank(m.get("loyalty"))]}
+                    if _loyalty.rank(m.get("loyalty")) in _loyalty.RULES else {})}
                 for m in state.get("party", [])
             ],
             "защита": defense(state),

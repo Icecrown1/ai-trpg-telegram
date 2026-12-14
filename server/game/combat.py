@@ -108,6 +108,9 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                     and (_bestiary.get(e.get("id")) or {}).get("boss")):
                 state.setdefault("flags", {})["boss_killed"] = e["id"]
                 notes.append(f"☠ {e['name']} повержен.")
+        # павшие — для опыта за победу (numbers.turn_xp); поле служебное, сервер его снимает
+        state["_killed"] = list(state.get("_killed") or []) + [
+            dict(e) for e in combat["order"] if e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0]
         combat["order"] = [e for e in _sync_allies(state, combat["order"])
                            if not (e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0)]
         enemies_left = any(e.get("side") == "enemy" for e in combat["order"])

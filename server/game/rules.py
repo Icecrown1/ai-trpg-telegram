@@ -67,6 +67,14 @@ RACES = {
 }
 
 
+def level_hp(state: dict) -> int:
+    """Прибавка здоровья за уровень: средний кубик хитов класса (вверх) + ВЫН, не меньше 1.
+    Маг d4 → 3, плут d6 → 4, клирик d8 → 5, воин d10 → 6 (до ВЫН)."""
+    die = int((CLASSES.get(state.get("class")) or {}).get("hit_die", 8))
+    con = int((state.get("stats") or {}).get("CON", 10) or 10)
+    return max(1, die // 2 + 1 + mod(con))
+
+
 def mod(score: int) -> int:
     """Classic ability modifier."""
     return (score - 10) // 2
@@ -96,7 +104,7 @@ def seeker_to_state(seeker, dungeon: dict, name_override=None) -> dict:
         "level": seeker.level, "xp": seeker.xp,
         "stats": dict(seeker.stats),
         "hp": seeker.max_hp, "max_hp": seeker.max_hp,
-        "gold": 30, "start_gold": 30,  # дорожные: в казну при выходе не идут
+        "gold": 30, "start_gold": 30, "found_gold": 0,  # дорожные: в казну при выходе не идут
         "inventory": inv0,
         "bag": bag,
         # призрачный доспех заново дарит синие сердца в начале каждого забега
@@ -135,7 +143,7 @@ def new_character(name: str, race: str, cls: str, dungeon: dict = None) -> dict:
         "stats": stats,
         "hp": max_hp,
         "max_hp": max_hp,
-        "gold": 30, "start_gold": 30,  # дорожные: в казну при выходе не идут
+        "gold": 30, "start_gold": 30, "found_gold": 0,  # дорожные: в казну при выходе не идут
         "fate": 1,  # очко судьбы: один раз спасает от смерти за забег
         "backpack": {"capacity": BACKPACK_CAPACITY_DEFAULT, "res": {}},
         "equipment": {},
