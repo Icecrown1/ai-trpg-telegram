@@ -180,7 +180,7 @@ def _exec_roll(args: dict, state: dict) -> dict:
     if stat not in _STAT_RU and sides == 20 and count == 1 and kind in ("check", "ambush", "recruit"):
         stat = _infer_stat(reason)
     stat_mod = 0
-    if stat in _STAT_RU:
+    if stat in _STAT_RU and kind != "enemy_attack":  # бьёт враг — характеристики героя ни при чём
         score = int((state.get("stats") or {}).get(stat, 10))
         stat_mod = (score - 10) // 2 + stat_check_bonus(state.get("talents"), stat)
         label = f"{_STAT_RU[stat]} {stat_mod:+d}"
@@ -250,6 +250,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
                       reason=f"{reason} [эхо-раковина: переброс, было {first}]", dc=dc)
         result["echo_reroll"] = True
         state.setdefault("flags", {})["echo_used"] = True  # сохранится с состоянием хода
+
+    if kind == "player_attack":
+        result["stat_mod"] = stat_mod  # сила (или ловкость) удара добавится к урону
 
     # Клык из глубин: при попадании сервер сам бросает огненный 1d4
     if "depth_fang" in have and kind == "player_attack" and result.get("success"):
@@ -363,6 +366,9 @@ def _state_brief(state: dict) -> str:
             "имя": state["name"], "раса": state["race"], "класс": state["class"],
             "уровень": state["level"], "xp": state["xp"],
             "hp": f'{state["hp"]}/{state["max_hp"]}', "золото": state["gold"],
+            "очко судьбы": ("есть: смертельный удар оставит героя на 1 HP — не описывай гибель и не "
+                            "ставь game_over, опиши, как он чудом удержался" if int(state.get("fate", 0) or 0) > 0
+                            else "потрачено: следующий смертельный удар убьёт"),
             "характеристики": state["stats"], "инвентарь": state["inventory"],
             "заклинания": state.get("spells", []),
             "таланты": [

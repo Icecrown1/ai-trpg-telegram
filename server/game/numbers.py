@@ -79,7 +79,7 @@ def note_roll(state: dict, kind: str, args: dict, result: dict) -> None:
     elif kind == "player_attack":
         if result.get("success"):
             hit = {"by": "player", "target": args.get("target"), "crit": bool(result.get("crit")),
-                   "fire": int(result.get("fire_bonus") or 0)}
+                   "fire": int(result.get("fire_bonus") or 0), "mod": int(result.get("stat_mod") or 0)}
             ctx["hits"].extend(dict(hit) for _ in range(int(result.get("targets") or 1)))
             ctx["last_miss"] = None
         else:
@@ -90,10 +90,29 @@ def note_roll(state: dict, kind: str, args: dict, result: dict) -> None:
             ctx["hits"].append({"by": "hazard"})
 
 
+_HEAL = re.compile(r"леч|зель|исцел|перевяз|восстан|снадоб|отвар|heal", re.I)
+
+
+def _master_dice(args: dict, reason: str) -> dict:
+    """Кубики мастера (ловушка, заклинание, лечение), но в разумных пределах."""
+    try:
+        sides = max(2, min(int(args.get("sides", 6) or 6), 12))
+        count = max(1, min(int(args.get("count", 1) or 1), 4))
+    except (TypeError, ValueError):
+        sides, count = 6, 1
+    return roll_spec(f"{count}d{sides}", reason)
+
+
 def damage_roll(args: dict, state: dict) -> dict:
-    """Бросок урона: формулу выбирает сервер по самому раннему неоплаченному попаданию."""
+    """Бросок урона: формулу выбирает сервер по самому раннему неоплаченному попаданию.
+    Лечение (зелье, перевязка, молитва) — отдельный бросок: попаданий не съедает, по герою
+    засчитывается сервером, даже если мастер забыл написать hp."""
     ctx = _queue(state)
     reason = str(args.get("reason") or "Урон")
+    if _HEAL.search(reason) or args.get("heal"):
+        res = _master_dice(args, reason)
+        res.update(kind="damage", by="heal", void=False)
+        return res
     hit = ctx["hits"].pop(0) if ctx["hits"] else None
     by = (hit or {}).get("by")
     if by == "enemy":
@@ -102,17 +121,15 @@ def damage_roll(args: dict, state: dict) -> dict:
         res = roll_spec(spec, f"{reason} [{(foe or {}).get('name', 'враг')}: {parse_label(spec)}]")
     elif by == "player":
         spec = weapon_spec(state)
-        res = roll_spec(spec, f"{reason} [{parse_label(spec)}" + (", крит: +кубик" if hit.get("crit") else "") + "]",
-                        extra_dice=1 if hit.get("crit") else 0, bonus=hit.get("fire", 0))
+        mod = int(hit.get("mod") or 0)
+        res = roll_spec(spec, f"{reason} [{parse_label(spec)}" + (", крит: +кубик" if hit.get("crit") else "")
+                        + (f", сила удара {mod:+d}" if mod else "") + "]",
+                        extra_dice=1 if hit.get("crit") else 0, bonus=hit.get("fire", 0) + mod)
+        res["total"] = max(1, res["total"])  # попал — хоть царапину, но оставил
         res["target"] = hit.get("target")
     else:
-        # ловушка, падение, лечение, заклинание: кубики мастера, но в разумных пределах
-        try:
-            sides = max(2, min(int(args.get("sides", 6) or 6), 12))
-            count = max(1, min(int(args.get("count", 1) or 1), 4))
-        except (TypeError, ValueError):
-            sides, count = 6, 1
-        res = roll_spec(f"{count}d{sides}", reason)
+        # ловушка, падение, заклинание: кубики мастера, но в разумных пределах
+        res = _master_dice(args, reason)
     res["kind"] = "damage"
     res["by"] = by
     # урон сразу после промаха, когда платить нечем, — пустой
@@ -138,16 +155,16 @@ def _dmg(rolls, by):
 
 
 def settle_hp(state: dict, delta: dict, rolls: list) -> dict:
-    """HP героя — по броскам. Урон: ровно сумма бросков по нему. Лечение: не больше брошенного
-    (без броска — до 4, «перевязал царапину»)."""
+    """HP героя — по броскам. Урон: ровно сумма бросков по нему. Лечение: брошенное лечение
+    засчитывается целиком, даже если мастер забыл hp; без броска — до 4, «перевязал царапину»."""
     d = dict(delta or {})
     loss = _dmg(rolls, ("enemy", "hazard"))
     try:
         told = int(d.get("hp", 0) or 0)
     except (TypeError, ValueError):
         told = 0
-    heal_rolled = _dmg(rolls, (None,))
-    heal = min(told, heal_rolled if heal_rolled else 4) if told > 0 else 0
+    heal_rolled = _dmg(rolls, ("heal",))
+    heal = heal_rolled if heal_rolled else (min(told, 4) if told > 0 else 0)
     hp = heal - loss
     if hp or "hp" in d:
         d["hp"] = hp
@@ -210,6 +227,34 @@ GOLD_BY_DEPTH = {1: "1d6+2", 2: "2d6+2", 3: "3d6+3", 4: "4d6+4"}
 GOLD_DEEP = "5d6+5"
 GOLD_BOSS = "6d6+20"
 SALE_CAP = 15  # продажа вещи торговцу: не дороже 15 + 5 за глубину
+# кто носит кошель: люди, гоблины, нежить в родовом снаряжении. Звери и духи — нет.
+COIN_CARRIERS = {"goblin", "cultist", "undead_guard", "ash_novice", "mad_novice", "white_cultist"}
+FOUND = "found_gold"  # сколько золота добыто в этом забеге: при выходе — в казну
+
+
+def gold_spec(depth) -> str:
+    return GOLD_BY_DEPTH.get(int(depth or 1), GOLD_DEEP)
+
+
+def kill_gold(killed: list, depth) -> int:
+    """Монеты с павших: сервер сам обшаривает кошели, мастеру не нужно помнить про gold."""
+    total = 0
+    for k in killed or []:
+        foe = _bestiary.get(k.get("id")) or {}
+        if foe.get("boss"):
+            total += roll_spec(GOLD_BOSS)["total"]
+        elif k.get("id") in COIN_CARRIERS:
+            total += roll_spec(gold_spec(depth))["total"]
+    return total
+
+
+def treasury_take(state: dict) -> int:
+    """В казну — всё добытое в забеге, но не больше, чем донёс. Дорожные монеты тратятся первыми:
+    купил у Хрома на дорожные — добыча цела."""
+    gold = max(0, int(state.get("gold", 0) or 0))
+    if FOUND in state:
+        return min(gold, max(0, int(state.get(FOUND) or 0)))
+    return max(0, gold - int(state.get("start_gold", 30) or 0))  # забеги, начатые до казны по добыче
 
 
 def settle_gold(state: dict, delta: dict, boss_turn: bool = False) -> dict:
@@ -224,11 +269,7 @@ def settle_gold(state: dict, delta: dict, boss_turn: bool = False) -> dict:
     if d.get("inventory_remove"):  # сбыл вещь — цена мастера, но с потолком
         d["gold"] = min(told, SALE_CAP + 5 * depth)
         return d
-    spec = GOLD_BY_DEPTH.get(depth, GOLD_DEEP)
-    amount = roll_spec(spec)["total"]
-    if boss_turn:
-        amount += roll_spec(GOLD_BOSS)["total"]
-    d["gold"] = amount
+    d["gold"] = roll_spec(gold_spec(depth))["total"]  # клад босса сервер добавит сам (kill_gold)
     return d
 
 

@@ -56,8 +56,29 @@ def test_hero_hp_follows_rolls_both_ways():
     assert numbers.settle_hp(_st(), {"hp": -7}, [])["hp"] == 0        # урон без броска
     assert numbers.settle_hp(_st(), {"hp": 3}, [])["hp"] == 3         # перевязка без броска
     assert numbers.settle_hp(_st(), {"hp": 30}, [])["hp"] == 4
-    heal = {"kind": "damage", "by": None, "total": 6}
+    heal = {"kind": "damage", "by": "heal", "total": 6}
     assert numbers.settle_hp(_st(), {"hp": 30}, [heal])["hp"] == 6   # зелье: брошенное
+    assert numbers.settle_hp(_st(), {}, [heal])["hp"] == 6           # мастер забыл hp — всё равно лечит
+    assert numbers.settle_hp(_st(), {}, [heal, hit])["hp"] == 1
+
+
+def test_heal_roll_is_marked_and_does_not_eat_hits():
+    st = _st()
+    numbers.note_roll(st, "player_attack", {"target": "goblin"}, {"success": True})
+    h = numbers.damage_roll({"reason": "Лечение: зелье", "sides": 4, "count": 2}, st)
+    assert h["by"] == "heal" and 2 <= h["total"] <= 8 and not h["void"]
+    d = numbers.damage_roll({"reason": "Урон мечом"}, st)
+    assert d["by"] == "player"  # попадание дождалось своего урона
+
+
+def test_strength_adds_to_weapon_damage():
+    st = _st()
+    st["equipment"] = {"weapon": {"name": "Меч", "dmg": "1d2"}}
+    numbers.note_roll(st, "player_attack", {"target": "goblin"}, {"success": True, "stat_mod": 3})
+    d = numbers.damage_roll({"reason": "Урон"}, st)
+    assert 4 <= d["total"] <= 5 and "+3" in d["spec"]
+    numbers.note_roll(st, "player_attack", {"target": "goblin"}, {"success": True, "stat_mod": -4})
+    assert numbers.damage_roll({"reason": "Урон"}, st)["total"] == 1  # попал — минимум 1
 
 
 def _fight(*foes):
@@ -100,7 +121,20 @@ def test_gold_rolled_by_depth_and_sales_capped():
             assert lo <= g <= hi
     assert numbers.settle_gold(_st(), {"gold": 200, "inventory_remove": ["Шлем"]})["gold"] == 20
     assert numbers.settle_gold(_st(), {"gold": -5})["gold"] == -5
-    assert numbers.settle_gold(_st(), {"gold": 1}, boss_turn=True)["gold"] >= 3 + 26
+
+
+def test_coin_carriers_drop_gold_beasts_do_not():
+    for _ in range(20):
+        assert 3 <= numbers.kill_gold([{"id": "goblin"}], 1) <= 8
+        assert numbers.kill_gold([{"id": "wolf"}, {"id": "rat"}], 1) == 0
+        assert 26 <= numbers.kill_gold([{"id": "ash_priest"}], 3) <= 56
+
+
+def test_treasury_takes_found_gold_up_to_what_is_carried():
+    assert numbers.treasury_take({"gold": 50, "start_gold": 30, "found_gold": 20}) == 20
+    assert numbers.treasury_take({"gold": 35, "start_gold": 30, "found_gold": 20}) == 20  # тратил дорожные
+    assert numbers.treasury_take({"gold": 8, "start_gold": 30, "found_gold": 20}) == 8    # потратил и добычу
+    assert numbers.treasury_take({"gold": 45, "start_gold": 30}) == 15                     # старый забег
 
 
 def test_xp_for_outcomes_not_for_looking_at_walls():
