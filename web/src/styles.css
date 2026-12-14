@@ -266,6 +266,7 @@ input::placeholder { color: var(--amber-faint); }
   font-size: 12px;
 }
 .inv-item.spell { color: var(--amber); border-style: dashed; }
+.inv-item.spell.spent { opacity: .45; }
 
 .version {
   text-align: center;

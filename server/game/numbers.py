@@ -79,7 +79,8 @@ def note_roll(state: dict, kind: str, args: dict, result: dict) -> None:
     elif kind == "player_attack":
         if result.get("success"):
             hit = {"by": "player", "target": args.get("target"), "crit": bool(result.get("crit")),
-                   "fire": int(result.get("fire_bonus") or 0), "mod": int(result.get("stat_mod") or 0)}
+                   "fire": int(result.get("fire_bonus") or 0), "mod": int(result.get("stat_mod") or 0),
+                   "sneak": result.get("sneak")}
             ctx["hits"].extend(dict(hit) for _ in range(int(result.get("targets") or 1)))
             ctx["last_miss"] = None
         else:
@@ -90,6 +91,7 @@ def note_roll(state: dict, kind: str, args: dict, result: dict) -> None:
             ctx["hits"].append({"by": "hazard"})
 
 
+TRAP_SPEC, TRAP_DEEP = "2d6", "3d6"  # среда против врага: не меньше этого
 _HEAL = re.compile(r"леч|зель|исцел|перевяз|восстан|снадоб|отвар|heal", re.I)
 
 
@@ -120,13 +122,21 @@ def damage_roll(args: dict, state: dict) -> dict:
         spec = (foe or {}).get("dmg") or "1d6"
         res = roll_spec(spec, f"{reason} [{(foe or {}).get('name', 'враг')}: {parse_label(spec)}]")
     elif by == "player":
-        spec = weapon_spec(state)
+        spec = parse_label(weapon_spec(state)) + (f"+{hit['sneak']}" if hit.get("sneak") else "")
         mod = int(hit.get("mod") or 0)
         res = roll_spec(spec, f"{reason} [{parse_label(spec)}" + (", крит: +кубик" if hit.get("crit") else "")
                         + (f", сила удара {mod:+d}" if mod else "") + "]",
                         extra_dice=1 if hit.get("crit") else 0, bonus=hit.get("fire", 0) + mod)
         res["total"] = max(1, res["total"])  # попал — хоть царапину, но оставил
         res["target"] = hit.get("target")
+    elif hit is None and args.get("environment") and not ctx.get("last_miss"):
+        # находчивость: кол, обвал, масло и факел, обращённые против врага, — бьют всерьёз
+        spec = TRAP_DEEP if int(state.get("depth", 1) or 1) >= 3 else TRAP_SPEC
+        res = _master_dice(args, reason)
+        (n, s), = parse_spec(spec)[0]
+        if res["count"] * res["sides"] < n * s:  # мастер поскупился — кубики находчивости
+            res = roll_spec(spec, f"{reason} [находчивость: {spec}]")
+        res["target"] = args.get("target")
     else:
         # ловушка, падение, заклинание: кубики мастера, но в разумных пределах
         res = _master_dice(args, reason)
@@ -289,8 +299,25 @@ def kill_xp(foe_entry: dict) -> int:
     return max(5, int(foe_entry.get("max_hp") or foe.get("hp") or 5))
 
 
-def turn_xp(before: dict, after: dict, rolls: list, killed: list, hauled: int = 0, extracted: bool = False) -> int:
-    xp = sum(kill_xp(k) for k in killed or [])
+def spared_xp(spared: list, rolls: list) -> int:
+    """Пощада — тоже победа: враг сдался, бежал или ушёл договорившись. Опыт как за убитого,
+    если его побили (HP ниже максимума) или уговорили (удачная проверка ХАР в этом ходу).
+    Бегство самого героя (retreat) опыта не даёт."""
+    if any(r.get("kind") == "retreat" for r in rolls or []):
+        return 0
+    recruited = {r.get("target") for r in rolls or [] if r.get("kind") == "recruit" and r.get("success") is True}
+    spared = [e for e in spared or [] if e.get("id") not in recruited]  # переманенных считает turn_xp
+    talked = any(r.get("kind") == "check" and r.get("success") is True
+                 and "ХАР" in str(r.get("reason") or "") for r in rolls or [])
+    return sum(kill_xp(e) for e in spared or []
+               if talked or int(e.get("hp", 0) or 0) < int(e.get("max_hp", 0) or 0))
+
+
+def turn_xp(before: dict, after: dict, rolls: list, killed: list, hauled: int = 0, extracted: bool = False,
+            spared: list = None) -> int:
+    xp = sum(kill_xp(k) for k in killed or []) + spared_xp(spared, rolls)
+    recruited = [r.get("target") for r in rolls or [] if r.get("kind") == "recruit" and r.get("success") is True]
+    xp += sum(kill_xp({"id": t}) for t in recruited if t)  # переманил — победил без крови
     seen = int(before.get("max_depth") or before.get("depth") or 1)
     depth = int(after.get("depth", 1) or 1)
     if depth > seen:
