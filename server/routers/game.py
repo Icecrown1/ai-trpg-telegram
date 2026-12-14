@@ -117,6 +117,14 @@ def _early_exit_note(st: dict, turn_count: int, text: str) -> str:
     return f"\n\n[для мастера — ранний отход: {what}. Выйти в этот ход нельзя.]"
 
 
+_RESTART = _re.compile(r"заново|нов(ый|ого) (путь|искател)|начать сначала|restart", _re.I)
+
+
+def _deepest(state: dict) -> int:
+    """Рекорд глубины — по самому глубокому ярусу забега, а не по тому, где он кончился."""
+    return max(int(state.get("max_depth") or 0), int(state.get("depth", 1) or 1))
+
+
 class _TurnView:
     """Отвязанная от базы копия хода — чтобы мастер не держал соединение, пока думает."""
     def __init__(self, t):
@@ -171,6 +179,12 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     delta = numbers.settle_enemies(run.state, delta, rolls)
     delta = numbers.settle_gold(run.state, delta, boss_turn=bosses.killed_in_delta(run.state, delta))
     delta.pop("xp", None)
+    # спуск — на один ярус за ход: мастер не уводит героя глубже, чем тот шагнул сам
+    try:
+        if "depth" in delta and int(delta["depth"]) > int(run.state.get("depth", 1) or 1) + 1:
+            delta["depth"] = int(run.state.get("depth", 1) or 1) + 1
+    except (TypeError, ValueError):
+        delta.pop("depth", None)
     delta = art.adjust_delta(run.state, delta)
     from ..game import combat as combat_mod
     base = copy.deepcopy(run.state)
@@ -188,6 +202,17 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game import pacing
     pacing.record(run.state, new_state, delta, offered)
     killed = new_state.pop("_killed", None) or []
+    # добыча забега: найденное мастером (gold > 0) и кошели павших — всё это при выходе уйдёт в казну
+    try:
+        found = max(0, int(delta.get("gold", 0) or 0))
+    except (TypeError, ValueError):
+        found = 0
+    coins = numbers.kill_gold(killed, new_state.get("depth", 1))
+    if coins:
+        new_state["gold"] = int(new_state.get("gold", 0) or 0) + coins
+        found += coins
+    if numbers.FOUND in new_state or found:
+        new_state[numbers.FOUND] = int(new_state.get(numbers.FOUND) or 0) + found
     gained = numbers.turn_xp(run.state, new_state, rolls, killed)
     new_state["max_depth"] = max(int(run.state.get("max_depth") or run.state.get("depth") or 1),
                                  int(new_state.get("depth", 1) or 1))
@@ -201,7 +226,8 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         pack_after = (new_state.get("backpack") or {}).get("res") or {}
         loot_note = loot.pack_note(pack_before, pack_after, offered)
         loot.leave_on_floor(new_state, pack_before, pack_after, offered)
-    for note in (retreat_note, loot_note, ward_note, combat_note):
+    coin_note = f"🪙 С павших: +{coins} зол." if coins else ""
+    for note in (retreat_note, loot_note, ward_note, combat_note, coin_note):
         if note:
             result["narration"] = result.get("narration", "").rstrip() + "\n\n" + note
     if new_state.get("level", 1) > level_before:
@@ -221,6 +247,10 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         result["narration"] = (result.get("narration", "").rstrip() +
             "\n\nТьма уже тянет к тебе пальцы — но судьба вцепляется в ворот и выдёргивает "
             "обратно. Ты жив. Едва. Второго чуда не будет.")
+        # мастер мог уже предложить «начать заново» — герой жив, такие кнопки неуместны
+        result["suggested_actions"] = [a for a in result.get("suggested_actions") or []
+                                       if not _RESTART.search(str(a))] or [
+            "Отползти в укрытие и перевести дух", "Выпить зелье, если есть", "Отступать к выходу"]
 
     # Свиток последнего вздоха: серверная гарантия, срабатывает после судьбы
     from ..game.magic import LASTBREATH_NAME
@@ -276,7 +306,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         run.status = "extracted"
         user = run.user
         user.total_runs += 1
-        user.deepest_level = max(user.deepest_level, new_state.get("depth", 1))
+        user.deepest_level = max(user.deepest_level or 0, _deepest(new_state))
         user.best_gold = max(user.best_gold, new_state.get("gold", 0))
         # лут уезжает в вечный город
         city = _get_or_create_city(db, user)
@@ -288,12 +318,11 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         for rid, cnt in hauled.items():
             cres[rid] = cres.get(rid, 0) + int(cnt)
         city.resources = cres
-        # в казну — только добытое: дорожные монеты выдаются на каждый забег и не копятся
-        start_gold = int(new_state.get("start_gold", 30))
-        profit = max(0, int(new_state.get("gold", 0)) - start_gold)
+        # в казну — всё добытое в забеге (сколько донёс); дорожные монеты выдаются на каждый забег
+        profit = numbers.treasury_take(new_state)
         city.gold = (city.gold or 0) + profit
         result["narration"] = (result.get("narration", "").rstrip() +
-            f"\n\n💰 В казну: +{profit} зол." + (f" (дорожные {start_gold} не в счёт)" if start_gold else ""))
+            f"\n\n💰 В казну: +{profit} зол. (добыча забега; дорожные остаются в дорогу)")
         # выжившие соратники возвращаются в таверну с +1 преданности (и званием — loyalty.py)
         from ..game import loyalty
         back = []
@@ -333,7 +362,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         run.death_cause = result.get("death_cause") or "Погиб в глубинах Кар-Морда"
         user = run.user
         user.total_runs += 1
-        user.deepest_level = max(user.deepest_level, new_state.get("depth", 1))
+        user.deepest_level = max(user.deepest_level or 0, _deepest(new_state))
         user.best_gold = max(user.best_gold, new_state.get("gold", 0))
         _finish_seeker(db, run, died=True, final_state=new_state)
         # соратники, бывшие с искателем, сгинули вместе с ним
@@ -371,7 +400,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     })
     if extracted:
         payload["hauled"] = (new_state.get("backpack") or {}).get("res", {})
-        payload["gold_profit"] = max(0, int(new_state.get("gold", 0)) - int(new_state.get("start_gold", 30)))
+        payload["gold_profit"] = numbers.treasury_take(new_state)
         payload["trophy"] = trophy
         payload["city"] = _city_payload(_get_or_create_city(db, run.user))
     return payload
