@@ -185,6 +185,8 @@ def pick_action(state, suggestions, turn, max_turns, rng):
 
 def fmt_roll(r):
     kind = r.get("kind", "")
+    if not r.get("rolls"):  # заклинание без кубика: только исход
+        return f"`{r.get('reason','')}` → **{'действует' if r.get('success') is not False else 'не вышло'}** _{r.get('kind','')}_"
     s = f"`{r.get('reason','')}`: {r.get('count',1)}d{r.get('sides')}{r.get('modifier',0):+d} → {r.get('rolls')} = **{r.get('total')}**"
     if "dc" in r:
         s += f" против СЛ {r['dc']} — {'успех' if r.get('success') else 'провал'}"
@@ -364,7 +366,10 @@ def main():
     head = (f"_Плейтест {datetime.now():%Y-%m-%d %H:%M} · мастер: {GM_PROVIDER} {model} · "
             f"корректор: {os.getenv('GM_PROOFREAD', '1')} · бот: {a.race} {a.cls}, до {a.turns} ходов_\n\n")
     path.write_text(head + summary(metrics) + economy(metrics) + "\n# Протокол\n" + "\n".join(log), encoding="utf-8")
-    DB_FILE.unlink(missing_ok=True)
+    try:
+        DB_FILE.unlink(missing_ok=True)
+    except PermissionError:
+        pass  # Windows держит файл открытым до выхода процесса — следующий запуск его перезапишет
     print(f"\n✅ Протокол: {path.name} — скачай и пришли в чат на разбор")
 
 

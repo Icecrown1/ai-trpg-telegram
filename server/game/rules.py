@@ -3,6 +3,7 @@ from ..dice import roll_3d6
 from .resources import BACKPACK_CAPACITY_DEFAULT
 
 STATS = ["STR", "INT", "WIS", "DEX", "CON", "CHA"]
+PRIMARY_FLOOR, SECONDARY_FLOOR = 14, 12
 
 CLASSES = {
     "fighter": {
@@ -98,7 +99,7 @@ def seeker_to_state(seeker, dungeon: dict, name_override=None) -> dict:
     from .artifacts import capacity_penalty
     pack_bonus = (int((eq.get("pack") or {}).get("capacity", 0)) + capacity_bonus(talents)
                   - capacity_penalty(seeker.inventory))
-    return {
+    return _with_abilities({
         "name": name_override or seeker.name,
         "race": seeker.race, "class": seeker.cls,
         "level": seeker.level, "xp": seeker.xp,
@@ -120,7 +121,16 @@ def seeker_to_state(seeker, dungeon: dict, name_override=None) -> dict:
         "scene": {"place": dungeon["start_location"],
                   "exits": list(dungeon["start_exits"]), "objects": [], "beings": []},
         "party": [],
-    }
+    })
+
+
+def _with_abilities(st: dict) -> dict:
+    """Умения класса в листе и полные заряды на старте похода (abilities.py)."""
+    from .abilities import CLASS_GRANTS, fresh_charges, KEY
+    st["spells"] = list(st.get("spells") or []) + [g for g in CLASS_GRANTS.get(st.get("class"), [])
+                                                     if g not in (st.get("spells") or [])]
+    st[KEY] = fresh_charges(st)
+    return st
 
 
 def new_character(name: str, race: str, cls: str, dungeon: dict = None) -> dict:
@@ -129,6 +139,8 @@ def new_character(name: str, race: str, cls: str, dungeon: dict = None) -> dict:
     c = CLASSES[cls]
     # честные шесть 3d6, но лучшие броски уходят в профильные статы класса
     rolls = sorted((roll_3d6() for _ in STATS), reverse=True)
+    # герой должен уметь своё: главный параметр класса не ниже 14, второй — не ниже 12
+    rolls[0], rolls[1] = max(rolls[0], PRIMARY_FLOOR), max(rolls[1], SECONDARY_FLOOR)
     priority = c.get("stat_priority", list(STATS))
     stats = {stat: rolls[i] for i, stat in enumerate(priority)}
     for s, m in RACES[race]["mods"].items():
@@ -163,4 +175,4 @@ def new_character(name: str, race: str, cls: str, dungeon: dict = None) -> dict:
     }
     from .gear import normalize_loadout
     st["equipment"], st["bag"], st["inventory"] = normalize_loadout({}, [], st["inventory"])
-    return st
+    return _with_abilities(st)

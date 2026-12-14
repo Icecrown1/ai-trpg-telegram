@@ -78,12 +78,19 @@ ROLL_DICE_TOOL = {
             "count": {"type": "integer", "description": "Сколько кубиков, по умолчанию 1"},
             "kind": {
                 "type": "string",
-                "enum": ["check", "player_attack", "enemy_attack", "damage", "ambush", "recruit"],
+                "enum": ["check", "player_attack", "enemy_attack", "damage", "ambush", "recruit", "spell"],
                 "description": "Тип броска: player_attack (атака игрока, сервер добавит бонус оружия), "
                                "enemy_attack (по игроку, сервер подставит СЛ=защите), damage (урон), check, "
                                "ambush (подкрасться для засады — СЛ ставит сервер по глубине), "
-                               "recruit (переманить врага на службу — укажи target, СЛ для культистов ставит сервер).",
+                               "recruit (переманить врага на службу — укажи target, СЛ для культистов ставит сервер), "
+                               "spell (заклинание или умение класса из листа героя — укажи spell и target; "
+                               "попадание, урон, лечение и заряды считает сервер, отдельный бросок урона не нужен).",
             },
+            "environment": {"type": "boolean", "description": "Для damage: урон врагу от обстановки, которую "
+                            "герой обратил против него (кол, обвал, масло и факел, пропасть). Укажи и target. "
+                            "Сервер бросит не меньше 2d6 (с 3-й глубины 3d6)."},
+            "spell": {"type": "string", "description": "Для kind spell: название заклинания или умения из листа "
+                      "героя, например «Магическая стрела», «Сон», «Второе дыхание»."},
             "stat": {
                 "type": "string", "enum": ["STR", "DEX", "CON", "INT", "WIS", "CHA"],
                 "description": "Какая характеристика персонажа проверяется. Сервер САМ добавит "
@@ -164,6 +171,16 @@ def _exec_roll(args: dict, state: dict) -> dict:
     from . import numbers as _numbers
     if kind == "damage":  # формулу урона выбирает сервер по последней атаке хода
         return _numbers.damage_roll(args, state)
+    from . import abilities as _abilities
+    if kind == "spell":  # заклинание: есть ли оно, заряды, попадание и эффект — всё сервер
+        return _abilities.cast(args, state, _numbers.roll_spec)
+    if kind == "enemy_attack" and _abilities.attacker_held(state, args.get("attacker")):
+        foe = _bestiary.get(args.get("attacker")) or {}
+        res = {"kind": "enemy_attack", "sides": 20, "count": 0, "modifier": 0, "rolls": [], "total": 0,
+               "success": False, "reason": f"{args.get('reason') or 'Удар'} [{foe.get('name', 'враг')} "
+                                           f"выведен из боя заклинанием — не бьёт]"}
+        _numbers.note_roll(state, "enemy_attack", args, res)
+        return res
     stat = args.get("stat")
     reason = args.get("reason", "")
     if kind == "ambush":
@@ -221,6 +238,12 @@ def _exec_roll(args: dict, state: dict) -> dict:
     adv_bonus = 0
     adv_die = args.get("advantage_die")
     flags = state.setdefault("flags", {})
+    held = {}
+    if kind == "player_attack":
+        sneak = _abilities.sneak_ready(state, args.get("target"), bool(flags.get("ambush_ready")))
+        held = _abilities.on_player_attack(state, args.get("target"))
+        if held:
+            reason = f"{reason} [враг беспомощен: попадание и крит]"
     if kind == "player_attack" and flags.get("ambush_ready"):
         adv_die = 6  # засада подготовлена проверкой — первый удар сервер усиливает сам
         flags["ambush_ready"] = False
@@ -253,6 +276,11 @@ def _exec_roll(args: dict, state: dict) -> dict:
 
     if kind == "player_attack":
         result["stat_mod"] = stat_mod  # сила (или ловкость) удара добавится к урону
+        if held:
+            result["success"] = True
+        if sneak and result.get("success"):
+            result["sneak"] = _abilities.sneak_dice(state)
+            result["reason"] = f"{result['reason']} [исподтишка: +{result['sneak']}]"
 
     # Клык из глубин: при попадании сервер сам бросает огненный 1d4
     if "depth_fang" in have and kind == "player_attack" and result.get("success"):
@@ -267,7 +295,7 @@ def _exec_roll(args: dict, state: dict) -> dict:
         hit = result.get("success", result.get("dc") is None)
         if natural == 20 and result.get("dc") is not None and int(result["dc"]) >= 20 and hit:
             result["instant_kill"] = True
-        elif natural >= 16 and hit:
+        elif (natural >= _abilities.crit_from(state) or held) and hit:
             result["crit"] = True
     if targets > 1:
         result["targets"] = targets
@@ -275,7 +303,7 @@ def _exec_roll(args: dict, state: dict) -> dict:
         flags["ambush_ready"] = True
         result["ambush_ready"] = True
     result["kind"] = kind  # для протоколов и разбора
-    if kind == "player_attack":
+    if kind in ("player_attack", "recruit"):
         result["target"] = args.get("target")
     _numbers.note_roll(state, kind, args, result)
     return result
@@ -360,6 +388,9 @@ def _bosses_brief(state: dict) -> dict:
             for d, b in BOSSES.items() if d in gone}
 
 
+from .abilities import brief as _abilities_brief, PASSIVES as _PASSIVE
+
+
 def _state_brief(state: dict) -> str:
     return json.dumps(
         {
@@ -370,7 +401,8 @@ def _state_brief(state: dict) -> str:
                             "ставь game_over, опиши, как он чудом удержался" if int(state.get("fate", 0) or 0) > 0
                             else "потрачено: следующий смертельный удар убьёт"),
             "характеристики": state["stats"], "инвентарь": state["inventory"],
-            "заклинания": state.get("spells", []),
+            "заклинания и умения (бросай kind spell)": _abilities_brief(state),
+            "умение класса": _PASSIVE.get(state.get("class"), "—"),
             "таланты": [
                 {"название": TALENTS[t]["name"], "суть": TALENTS[t]["desc"]}
                 for t in state.get("talents", []) if t in TALENTS

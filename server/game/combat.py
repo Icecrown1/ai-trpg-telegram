@@ -93,6 +93,8 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                     notes.append("⚔ В бой вступают: " + ", ".join(f'{f["name"]} (иниц. {f["init"]})' for f in fresh))
     elif combat:
         combat["round"] = int(combat.get("round", 1)) + 1
+        from .abilities import tick
+        tick(combat)  # сон и путы спадают с раундами
 
     if combat and isinstance(cdelta, dict) and isinstance(cdelta.get("enemy_hp"), dict):
         for name, dhp in cdelta["enemy_hp"].items():
@@ -115,6 +117,8 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                            if not (e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0)]
         enemies_left = any(e.get("side") == "enemy" for e in combat["order"])
         if (isinstance(cdelta, dict) and cdelta.get("end")) or not enemies_left:
+            # бой кончился, а враги живы: сдались, бежали, договорились — для опыта за пощаду
+            state["_spared"] = [dict(e) for e in combat["order"] if e.get("side") == "enemy"]
             combat = None
             notes.append("Бой окончен.")
     state["combat"] = combat
@@ -129,7 +133,8 @@ def brief(state: dict):
     line = []
     for e in c.get("order", []):
         who = "ты" if e.get("you") else ("союзник" if e.get("side") == "ally" else "враг")
-        line.append(f'{e["name"]} ({who}, иниц. {e.get("init")}, HP {e.get("hp")}/{e.get("max_hp")})')
+        held = f', выведен из боя ещё {e["held"]} р.' if int(e.get("held", 0) or 0) > 0 else ""
+        line.append(f'{e["name"]} ({who}, иниц. {e.get("init")}, HP {e.get("hp")}/{e.get("max_hp")}{held})')
     return {"раунд": c.get("round", 1), "очередь": line,
             "как вести": "раунд целиком по очереди сверху вниз: враги действуют в своих местах очереди, "
                          "союзники — по приказам игрока (он командует всеми своими); урон врагам — combat.enemy_hp"}
