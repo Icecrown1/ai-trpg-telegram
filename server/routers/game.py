@@ -202,6 +202,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game import pacing
     pacing.record(run.state, new_state, delta, offered)
     killed = new_state.pop("_killed", None) or []
+    spared = new_state.pop("_spared", None) or []
     # добыча забега: найденное мастером (gold > 0) и кошели павших — всё это при выходе уйдёт в казну
     try:
         found = max(0, int(delta.get("gold", 0) or 0))
@@ -213,7 +214,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         found += coins
     if numbers.FOUND in new_state or found:
         new_state[numbers.FOUND] = int(new_state.get(numbers.FOUND) or 0) + found
-    gained = numbers.turn_xp(run.state, new_state, rolls, killed)
+    gained = numbers.turn_xp(run.state, new_state, rolls, killed, spared=spared)
     new_state["max_depth"] = max(int(run.state.get("max_depth") or run.state.get("depth") or 1),
                                  int(new_state.get("depth", 1) or 1))
     if gained:
