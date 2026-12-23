@@ -19,7 +19,7 @@ def _mod(score) -> int:
     return (int(score or 10) - 10) // 2
 
 
-def _enemy_entry(raw: dict, depth: int):
+def _enemy_entry(raw: dict, cycle: int = 0):
     if not isinstance(raw, dict) or not str(raw.get("name") or "").strip():
         return None
     foe = _bestiary.get(raw.get("id")) if raw.get("id") else None
@@ -27,7 +27,8 @@ def _enemy_entry(raw: dict, depth: int):
         hp = int(raw.get("hp") or (foe or {}).get("hp") or 6)
     except (TypeError, ValueError):
         hp = 6
-    hp = max(1, min(80, hp))
+    from .campaign import foe_hp
+    hp = foe_hp(max(1, min(80, hp)), cycle)  # Новая ночь: твари матёрее
     bonus = int((foe or {}).get("atk", 2)) // 2
     roll = _d20()
     return {"name": str(raw["name"]).strip()[:32], "side": "enemy", "id": raw.get("id"),
@@ -70,7 +71,7 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
     notes = []
     combat = state.get("combat")
     if isinstance(cdelta, dict) and isinstance(cdelta.get("start"), list) and cdelta["start"]:
-        foes = [e for e in (_enemy_entry(r, depth) for r in cdelta["start"][:8]) if e]
+        foes = [e for e in (_enemy_entry(r, state.get("cycle")) for r in cdelta["start"][:8]) if e]
         for f in foes:  # босс вступил в бой — его победу можно будет засчитать (см. bosses.py)
             if (_bestiary.get(f.get("id")) or {}).get("boss"):
                 state.setdefault("flags", {})["boss_engaged"] = f["id"]
@@ -93,6 +94,8 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                     notes.append("⚔ В бой вступают: " + ", ".join(f'{f["name"]} (иниц. {f["init"]})' for f in fresh))
     elif combat:
         combat["round"] = int(combat.get("round", 1)) + 1
+        from .abilities import tick
+        tick(combat)  # сон и путы спадают с раундами
 
     if combat and isinstance(cdelta, dict) and isinstance(cdelta.get("enemy_hp"), dict):
         for name, dhp in cdelta["enemy_hp"].items():
@@ -108,10 +111,15 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
                     and (_bestiary.get(e.get("id")) or {}).get("boss")):
                 state.setdefault("flags", {})["boss_killed"] = e["id"]
                 notes.append(f"☠ {e['name']} повержен.")
+        # павшие — для опыта за победу (numbers.turn_xp); поле служебное, сервер его снимает
+        state["_killed"] = list(state.get("_killed") or []) + [
+            dict(e) for e in combat["order"] if e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0]
         combat["order"] = [e for e in _sync_allies(state, combat["order"])
                            if not (e.get("side") == "enemy" and int(e.get("hp", 0)) <= 0)]
         enemies_left = any(e.get("side") == "enemy" for e in combat["order"])
         if (isinstance(cdelta, dict) and cdelta.get("end")) or not enemies_left:
+            # бой кончился, а враги живы: сдались, бежали, договорились — для опыта за пощаду
+            state["_spared"] = [dict(e) for e in combat["order"] if e.get("side") == "enemy"]
             combat = None
             notes.append("Бой окончен.")
     state["combat"] = combat
@@ -126,7 +134,8 @@ def brief(state: dict):
     line = []
     for e in c.get("order", []):
         who = "ты" if e.get("you") else ("союзник" if e.get("side") == "ally" else "враг")
-        line.append(f'{e["name"]} ({who}, иниц. {e.get("init")}, HP {e.get("hp")}/{e.get("max_hp")})')
+        held = f', выведен из боя ещё {e["held"]} р.' if int(e.get("held", 0) or 0) > 0 else ""
+        line.append(f'{e["name"]} ({who}, иниц. {e.get("init")}, HP {e.get("hp")}/{e.get("max_hp")}{held})')
     return {"раунд": c.get("round", 1), "очередь": line,
             "как вести": "раунд целиком по очереди сверху вниз: враги действуют в своих местах очереди, "
                          "союзники — по приказам игрока (он командует всеми своими); урон врагам — combat.enemy_hp"}

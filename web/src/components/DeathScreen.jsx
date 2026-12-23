@@ -2,13 +2,22 @@ import SceneArt from './SceneArt.jsx'
 
 const cap = (w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : 'Ярус')
 
+/* Последний рассказ мастера и вести из города: раньше экран конца забега их прятал */
+const LastWords = ({ run }) => (run.last?.narration ? (
+  <div className="panel last-words">
+    <span className="panel-title">Чем кончилось</span>
+    <div className="log-narration">{run.last.narration}</div>
+  </div>
+) : null)
+
 export default function DeathScreen({ run, depthLabel, onNewRun }) {
   const s = run.state
   return (
-    <div className="screen">
+    <div className="screen scrollable">
       <div className="death">
         <SceneArt tag="skull" />
         <h1>ТЫ МЁРТВ</h1>
+        <LastWords run={run} />
         <div className="panel" style={{ width: '100%' }}>
           <span className="panel-title">Эпитафия</span>
           <p>{run.death_cause}</p>
@@ -41,13 +50,14 @@ export function ExtractScreen({ run, hauled, entryArt, depthLabel, onNewRun }) {
   const s = run.state
   const items = Object.entries(hauled || {})
   return (
-    <div className="screen">
+    <div className="screen scrollable">
       <div className="death">
         <SceneArt tag={entryArt || 'gates'} />
         <h1 style={{ color: 'var(--amber)' }}>ТЫ ВЫБРАЛСЯ</h1>
         {run.trophy && (
           <p className="trophy-banner">☠ {run.trophy} повержен. Голова — на площади города.</p>
         )}
+        <LastWords run={run} />
         <div className="panel" style={{ width: '100%' }}>
           <span className="panel-title">Добыча уехала в город</span>
           {items.length === 0 && <p className="muted">Рюкзак был пуст. Зато жив.</p>}

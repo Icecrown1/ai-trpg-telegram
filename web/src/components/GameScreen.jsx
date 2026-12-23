@@ -12,6 +12,14 @@ const STAT_RU = { STR: 'СИЛ', DEX: 'ЛОВ', CON: 'ВЫН', INT: 'ИНТ', WI
 const mod = (v) => { const m = Math.floor((v - 10) / 2); return m >= 0 ? `+${m}` : `${m}` }
 
 function Roll({ r }) {
+  if (!r.rolls?.length) {
+    // заклинание без кубика (Сон, Свет) или удар врага, которого нет: только исход
+    return (
+      <span className={`roll ${r.success === false ? 'fail' : 'crit'}`}>
+        ✦ {r.reason || 'Заклинание'}{r.success === false ? '' : ' — действует'}
+      </span>
+    )
+  }
   const isD20 = r.sides === 20 && r.count === 1
   const nat = r.rolls[0]
   const hasDc = typeof r.dc === 'number'
@@ -23,8 +31,8 @@ function Roll({ r }) {
   return (
     <span className={`roll ${cls}`}>
       {r.reason && <>{r.reason}: </>}
-      {r.count}d{r.sides}
-      {modStr} → [{r.rolls.join(', ')}]{modStr} = <b>{r.total}</b>
+      {r.spec ? r.spec : <>{r.count}d{r.sides}{modStr}</>}
+      {' '}→ [{r.rolls.join(', ')}]{modStr} = <b>{r.total}</b>
       {hasDc && <> против СЛ {r.dc} — <b>{r.success ? 'УСПЕХ' : 'ПРОВАЛ'}</b></>}
     </span>
   )
@@ -92,8 +100,9 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
   // show the dice overlay when a new turn arrives with rolls
   useEffect(() => {
     const last = log[log.length - 1]
-    if (last?.justArrived && last.rolls?.length) {
-      setPendingRolls(last.rolls)
+    const diced = (last?.rolls || []).filter((r) => r.rolls?.length)
+    if (last?.justArrived && diced.length) {
+      setPendingRolls(diced)
     }
   }, [log])
 
@@ -262,7 +271,12 @@ export default function GameScreen({ run, user, meta, busy, error, onTurn, onAba
             })}
             {s.spells?.length > 0 && (
               <div style={{ marginTop: 4 }}>
-                {s.spells.map((sp, i) => <span key={i} className="inv-item spell">✦ {sp}</span>)}
+                {s.spells.map((sp, i) => {
+                  const left = s.charges?.[sp]
+                  return <span key={i} className={`inv-item spell${left === 0 ? ' spent' : ''}`}
+                    title={left == null ? 'без зарядов' : `зарядов на поход: ${left}`}>
+                    ✦ {sp}{left != null && <b> ·{left}</b>}</span>
+                })}
               </div>
             )}
           </div>

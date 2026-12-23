@@ -266,6 +266,7 @@ input::placeholder { color: var(--amber-faint); }
   font-size: 12px;
 }
 .inv-item.spell { color: var(--amber); border-style: dashed; }
+.inv-item.spell.spent { opacity: .45; }
 
 .version {
   text-align: center;
@@ -608,5 +609,9 @@ input::placeholder { color: var(--amber-faint); }
 .sq-pikes { display: flex; justify-content: space-around; margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--amber-faint); }
 .sq-pike { display: flex; flex-direction: column; align-items: center; width: 33%; font-size: 11px; color: var(--amber-faint); text-align: center; }
 .sq-pike .px-sprite { max-width: 40px; }
+.last-words { width: 100%; text-align: left; }
+.epilogue { gap: 12px; }
+.boon { margin: 2px 0; color: var(--amber-faint); }
+.boon.on { color: var(--amber); }
 .sq-pike.done { color: var(--amber); text-shadow: 0 0 6px rgba(255, 176, 0, 0.5); }
 @media (prefers-reduced-motion: reduce) { .sq-badge.up { animation: none; } }

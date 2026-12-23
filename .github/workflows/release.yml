@@ -1,0 +1,66 @@
+# Подписанный AAB для Google Play. Запуск — тег android-v1.0.0; номер сборки растёт сам.
+# Секреты TLK_KEYSTORE_BASE64 и TLK_KEYSTORE_PASSWORD создаёт tools/make_upload_key.ps1.
+name: Android AAB
+
+on:
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - run: npm ci
+
+      - name: Клиент с адресом сервера
+        run: test -n "$VITE_API_BASE" && npm run build
+        env:
+          VITE_API_BASE: ${{ vars.TLK_API_BASE }}
+
+      - run: npx cap sync android
+
+      - name: Подписанный AAB
+        working-directory: web/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TLK_KEYSTORE_BASE64 }}
+          TLK_KEYSTORE_PASSWORD: ${{ secrets.TLK_KEYSTORE_PASSWORD }}
+          TLK_KEYSTORE_FILE: ${{ runner.temp }}/upload.p12
+          TLK_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Нет секрета TLK_KEYSTORE_BASE64"; exit 1; }
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$TLK_KEYSTORE_FILE"
+          export TLK_VERSION_NAME="${GITHUB_REF_NAME#android-v}"
+          chmod +x gradlew && ./gradlew bundleRelease --no-daemon
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tee verify.txt
+          grep -q "jar verified" verify.txt
+
+      - name: Удалить ключ
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-last-king-aab
+          path: web/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error

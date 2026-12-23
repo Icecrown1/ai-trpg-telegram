@@ -43,6 +43,8 @@ import server.game.master as master  # noqa: E402
 PRICES = {
     # OpenAI, developers.openai.com/api/docs/pricing (сентябрь 2026)
     "gpt-6-astra": (10, 1.0, 50, 0), "gpt-6-sol": (2, 0.2, 10, 0), "gpt-6-luna": (0.10, 0.01, 0.50, 0),
+    # декабрь 2026: цены кэша — 10% от входа, как у остальных gpt-6, сверить
+    "gpt-6.1-terra": (1, 0.1, 5, 0), "gpt-6.2-sol": (2, 0.2, 10, 0), "gpt-6.3-astra": (8, 0.8, 40, 0),
     "gpt-5.6-sol": (4, 0.4, 20, 0), "gpt-5.6-terra": (2, 0.2, 12, 0), "gpt-5.6-luna": (0.20, 0.02, 1.20, 0),
     # старые модели — прежние цены, в текущем прайсе их нет, сверить
     "gpt-5": (1.25, 0.125, 10.0, 0), "gpt-5-mini": (0.25, 0.025, 2.0, 0), "gpt-5-nano": (0.05, 0.005, 0.4, 0),
@@ -183,6 +185,8 @@ def pick_action(state, suggestions, turn, max_turns, rng):
 
 def fmt_roll(r):
     kind = r.get("kind", "")
+    if not r.get("rolls"):  # заклинание без кубика: только исход
+        return f"`{r.get('reason','')}` → **{'действует' if r.get('success') is not False else 'не вышло'}** _{r.get('kind','')}_"
     s = f"`{r.get('reason','')}`: {r.get('count',1)}d{r.get('sides')}{r.get('modifier',0):+d} → {r.get('rolls')} = **{r.get('total')}**"
     if "dc" in r:
         s += f" против СЛ {r['dc']} — {'успех' if r.get('success') else 'провал'}"
@@ -362,7 +366,10 @@ def main():
     head = (f"_Плейтест {datetime.now():%Y-%m-%d %H:%M} · мастер: {GM_PROVIDER} {model} · "
             f"корректор: {os.getenv('GM_PROOFREAD', '1')} · бот: {a.race} {a.cls}, до {a.turns} ходов_\n\n")
     path.write_text(head + summary(metrics) + economy(metrics) + "\n# Протокол\n" + "\n".join(log), encoding="utf-8")
-    DB_FILE.unlink(missing_ok=True)
+    try:
+        DB_FILE.unlink(missing_ok=True)
+    except PermissionError:
+        pass  # Windows держит файл открытым до выхода процесса — следующий запуск его перезапишет
     print(f"\n✅ Протокол: {path.name} — скачай и пришли в чат на разбор")
 
 

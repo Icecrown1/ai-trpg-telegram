@@ -12,13 +12,15 @@ from ..config import (ANTHROPIC_API_KEY, OPENAI_API_KEY, GM_PROVIDER,
                       GM_MODEL, SUMMARY_MODEL, MAX_TOKENS_TURN,
                       GM_PROOFREAD, OPENAI_REASONING)
 from ..dice import roll
+from . import loyalty as _loyalty
 from .prompts import SYSTEM_PROMPT, SUMMARY_PROMPT
 from .dungeons import get_dungeon, DEFAULT_DUNGEON
 from .resources import res_brief, backpack_load, stack_of
 from .gear import defense, describe as _describe, SLOTS as _GEAR_SLOTS
 from .combat import brief as _combat_brief
 from .talents import TALENTS, stat_check_bonus, attack_bonus as talent_attack_bonus
-from .artifacts import ARTIFACTS as _ART, owned as _owned_art
+from .artifacts import ARTIFACTS as _ART, owned as _owned_art, black_coal as _black_coal, night_catalog
+from . import campaign as _campaign, quests as _quests
 from . import bestiary as _bestiary
 from . import art_tags as _art_tags
 
@@ -77,12 +79,19 @@ ROLL_DICE_TOOL = {
             "count": {"type": "integer", "description": "Сколько кубиков, по умолчанию 1"},
             "kind": {
                 "type": "string",
-                "enum": ["check", "player_attack", "enemy_attack", "damage", "ambush", "recruit"],
+                "enum": ["check", "player_attack", "enemy_attack", "damage", "ambush", "recruit", "spell"],
                 "description": "Тип броска: player_attack (атака игрока, сервер добавит бонус оружия), "
                                "enemy_attack (по игроку, сервер подставит СЛ=защите), damage (урон), check, "
                                "ambush (подкрасться для засады — СЛ ставит сервер по глубине), "
-                               "recruit (переманить врага на службу — укажи target, СЛ для культистов ставит сервер).",
+                               "recruit (переманить врага на службу — укажи target, СЛ для культистов ставит сервер), "
+                               "spell (заклинание или умение класса из листа героя — укажи spell и target; "
+                               "попадание, урон, лечение и заряды считает сервер, отдельный бросок урона не нужен).",
             },
+            "environment": {"type": "boolean", "description": "Для damage: урон врагу от обстановки, которую "
+                            "герой обратил против него (кол, обвал, масло и факел, пропасть). Укажи и target. "
+                            "Сервер бросит не меньше 2d6 (с 3-й глубины 3d6)."},
+            "spell": {"type": "string", "description": "Для kind spell: название заклинания или умения из листа "
+                      "героя, например «Магическая стрела», «Сон», «Второе дыхание»."},
             "stat": {
                 "type": "string", "enum": ["STR", "DEX", "CON", "INT", "WIS", "CHA"],
                 "description": "Какая характеристика персонажа проверяется. Сервер САМ добавит "
@@ -160,6 +169,19 @@ def _exec_roll(args: dict, state: dict) -> dict:
     except (TypeError, ValueError):
         pass
     kind = args.get("kind") or "check"
+    from . import numbers as _numbers
+    if kind == "damage":  # формулу урона выбирает сервер по последней атаке хода
+        return _numbers.damage_roll(args, state)
+    from . import abilities as _abilities
+    if kind == "spell":  # заклинание: есть ли оно, заряды, попадание и эффект — всё сервер
+        return _abilities.cast(args, state, _numbers.roll_spec)
+    if kind == "enemy_attack" and _abilities.attacker_held(state, args.get("attacker")):
+        foe = _bestiary.get(args.get("attacker")) or {}
+        res = {"kind": "enemy_attack", "sides": 20, "count": 0, "modifier": 0, "rolls": [], "total": 0,
+               "success": False, "reason": f"{args.get('reason') or 'Удар'} [{foe.get('name', 'враг')} "
+                                           f"выведен из боя заклинанием — не бьёт]"}
+        _numbers.note_roll(state, "enemy_attack", args, res)
+        return res
     stat = args.get("stat")
     reason = args.get("reason", "")
     if kind == "ambush":
@@ -171,10 +193,12 @@ def _exec_roll(args: dict, state: dict) -> dict:
         if args.get("target") in _RECRUIT_HARD:
             dc = 14 if state.get("class") in _FAITH_CLASSES else 18
             reason = f"{reason or 'Переманить на службу'} [культ держит крепко, СЛ {dc}]"
+    if kind == "check":
+        dc = _numbers.floor_dc(kind, dc)  # СЛ ниже 8 ничего не решает
     if stat not in _STAT_RU and sides == 20 and count == 1 and kind in ("check", "ambush", "recruit"):
         stat = _infer_stat(reason)
     stat_mod = 0
-    if stat in _STAT_RU:
+    if stat in _STAT_RU and kind != "enemy_attack":  # бьёт враг — характеристики героя ни при чём
         score = int((state.get("stats") or {}).get(stat, 10))
         stat_mod = (score - 10) // 2 + stat_check_bonus(state.get("talents"), stat)
         label = f"{_STAT_RU[stat]} {stat_mod:+d}"
@@ -191,12 +215,14 @@ def _exec_roll(args: dict, state: dict) -> dict:
         stat_mod = 0          # характеристики игрока не помогают врагу попасть
         foe = _bestiary.get(args.get("attacker"))
         if foe:
-            weapon_mod = int(foe["atk"])  # бонус атаки существа из бестиария
-            reason = f"{reason} [{foe['name']}, атака +{foe['atk']}]"
+            # бонус из бестиария + Новая ночь + уголь чёрного кадила
+            weapon_mod = int(foe["atk"]) + _campaign.foe_atk_bonus(state) + (1 if _black_coal(state) else 0)
+            reason = f"{reason} [{foe['name']}, атака +{weapon_mod}]"
     elif kind == "player_attack":
         foe = _bestiary.get(args.get("target"))
         if foe:
-            dc = int(foe["ac"]) + _bestiary.depth_bonus(state.get("depth", 1), foe)
+            dc = (int(foe["ac"]) + _bestiary.depth_bonus(state.get("depth", 1), foe)
+                  + _campaign.foe_ac_bonus(state))
             reason = f"{reason} [{foe['name']}, КД {dc}]"
         weapon = (state.get("equipment") or {}).get("weapon") or {}
         weapon_mod = int(weapon.get("atk", 0)) + talent_attack_bonus(state.get("talents"))
@@ -215,6 +241,12 @@ def _exec_roll(args: dict, state: dict) -> dict:
     adv_bonus = 0
     adv_die = args.get("advantage_die")
     flags = state.setdefault("flags", {})
+    held = {}
+    if kind == "player_attack":
+        sneak = _abilities.sneak_ready(state, args.get("target"), bool(flags.get("ambush_ready")))
+        held = _abilities.on_player_attack(state, args.get("target"))
+        if held:
+            reason = f"{reason} [враг беспомощен: попадание и крит]"
     if kind == "player_attack" and flags.get("ambush_ready"):
         adv_die = 6  # засада подготовлена проверкой — первый удар сервер усиливает сам
         flags["ambush_ready"] = False
@@ -245,6 +277,14 @@ def _exec_roll(args: dict, state: dict) -> dict:
         result["echo_reroll"] = True
         state.setdefault("flags", {})["echo_used"] = True  # сохранится с состоянием хода
 
+    if kind == "player_attack":
+        result["stat_mod"] = stat_mod  # сила (или ловкость) удара добавится к урону
+        if held:
+            result["success"] = True
+        if sneak and result.get("success"):
+            result["sneak"] = _abilities.sneak_dice(state)
+            result["reason"] = f"{result['reason']} [исподтишка: +{result['sneak']}]"
+
     # Клык из глубин: при попадании сервер сам бросает огненный 1d4
     if "depth_fang" in have and kind == "player_attack" and result.get("success"):
         import secrets as _s2
@@ -258,7 +298,7 @@ def _exec_roll(args: dict, state: dict) -> dict:
         hit = result.get("success", result.get("dc") is None)
         if natural == 20 and result.get("dc") is not None and int(result["dc"]) >= 20 and hit:
             result["instant_kill"] = True
-        elif natural >= 16 and hit:
+        elif (natural >= _abilities.crit_from(state) or held) and hit:
             result["crit"] = True
     if targets > 1:
         result["targets"] = targets
@@ -266,6 +306,9 @@ def _exec_roll(args: dict, state: dict) -> dict:
         flags["ambush_ready"] = True
         result["ambush_ready"] = True
     result["kind"] = kind  # для протоколов и разбора
+    if kind in ("player_attack", "recruit"):
+        result["target"] = args.get("target")
+    _numbers.note_roll(state, kind, args, result)
     return result
 
 
@@ -348,14 +391,21 @@ def _bosses_brief(state: dict) -> dict:
             for d, b in BOSSES.items() if d in gone}
 
 
+from .abilities import brief as _abilities_brief, PASSIVES as _PASSIVE
+
+
 def _state_brief(state: dict) -> str:
     return json.dumps(
         {
             "имя": state["name"], "раса": state["race"], "класс": state["class"],
             "уровень": state["level"], "xp": state["xp"],
             "hp": f'{state["hp"]}/{state["max_hp"]}', "золото": state["gold"],
+            "очко судьбы": ("есть: смертельный удар оставит героя на 1 HP — не описывай гибель и не "
+                            "ставь game_over, опиши, как он чудом удержался" if int(state.get("fate", 0) or 0) > 0
+                            else "потрачено: следующий смертельный удар убьёт"),
             "характеристики": state["stats"], "инвентарь": state["inventory"],
-            "заклинания": state.get("spells", []),
+            "заклинания и умения (бросай kind spell)": _abilities_brief(state),
+            "умение класса": _PASSIVE.get(state.get("class"), "—"),
             "таланты": [
                 {"название": TALENTS[t]["name"], "суть": TALENTS[t]["desc"]}
                 for t in state.get("talents", []) if t in TALENTS
@@ -364,11 +414,17 @@ def _state_brief(state: dict) -> str:
                 {"название": _ART[a]["name"], "правило": _ART[a]["rule"]}
                 for a in sorted(_owned_art(state))
             ],
+            **({"правление": _campaign.master_brief(state), "артефакты Новой ночи": night_catalog(state)}
+               if _campaign.cycle(state) else {}),
+            "личные квесты": _quests.brief(state),
             "локация": state["location"], "ярус": state["depth"],
             "сцена": state.get("scene", {}),
             "партия": [
                 {"имя": m.get("name"), "класс": m.get("cls"),
-                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0)}
+                 "hp": f'{m.get("hp")}/{m.get("max_hp")}', "преданность": m.get("loyalty", 0),
+                 "звание": _loyalty.rank(m.get("loyalty")),
+                 **({"правило": _loyalty.RULES[_loyalty.rank(m.get("loyalty"))]}
+                    if _loyalty.rank(m.get("loyalty")) in _loyalty.RULES else {})}
                 for m in state.get("party", [])
             ],
             "защита": defense(state),

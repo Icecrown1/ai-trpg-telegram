@@ -9,7 +9,7 @@ from ..models import User, Run, Turn, City, Seeker
 from ..auth import get_player
 from ..config import (MAX_TURNS_PER_RUN, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
                       RUNS_PER_WINDOW, RUN_WINDOW_HOURS)
-from ..game import rules, state as state_mod, master, torch, bosses
+from ..game import rules, state as state_mod, master, torch, bosses, campaign, quests
 from ..game.dungeons import DUNGEONS, get_dungeon, DEFAULT_DUNGEON
 
 router = APIRouter(prefix="/api", tags=["game"])
@@ -19,6 +19,10 @@ def _server_version() -> str:
     import subprocess
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent.parent
+    import os
+    sha = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("SOURCE_COMMIT")  # хостинг без .git
+    if sha:
+        return sha[:7]
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], text=True,
@@ -113,6 +117,14 @@ def _early_exit_note(st: dict, turn_count: int, text: str) -> str:
     return f"\n\n[для мастера — ранний отход: {what}. Выйти в этот ход нельзя.]"
 
 
+_RESTART = _re.compile(r"заново|нов(ый|ого) (путь|искател)|начать сначала|restart", _re.I)
+
+
+def _deepest(state: dict) -> int:
+    """Рекорд глубины — по самому глубокому ярусу забега, а не по тому, где он кончился."""
+    return max(int(state.get("max_depth") or 0), int(state.get("depth", 1) or 1))
+
+
 class _TurnView:
     """Отвязанная от базы копия хода — чтобы мастер не держал соединение, пока думает."""
     def __init__(self, t):
@@ -157,9 +169,28 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game.resources import reroute_materials
     from ..game import loot
     delta = reroute_materials(result.get("state_delta") or {})
+    delta, quest_name = quests.settle(run.state, delta, result.get("rolls") or [])
+    # честные числа: урон по броскам, золото по таблице глубины, опыт за исходы — всё сервер
+    from ..game import numbers
+    rolls = result.get("rolls") or []
+    from ..game import retreat
+    delta, rolls, retreat_note = retreat.settle(run.state, delta, rolls)
+    result["rolls"] = rolls
+    delta = numbers.settle_hp(run.state, delta, rolls)
+    delta = numbers.settle_enemies(run.state, delta, rolls)
+    delta = numbers.settle_gold(run.state, delta, boss_turn=bosses.killed_in_delta(run.state, delta))
+    delta.pop("xp", None)
+    # спуск — на один ярус за ход: мастер не уводит героя глубже, чем тот шагнул сам
+    try:
+        if "depth" in delta and int(delta["depth"]) > int(run.state.get("depth", 1) or 1) + 1:
+            delta["depth"] = int(run.state.get("depth", 1) or 1) + 1
+    except (TypeError, ValueError):
+        delta.pop("depth", None)
     delta = art.adjust_delta(run.state, delta)
     from ..game import combat as combat_mod
     base = copy.deepcopy(run.state)
+    base.pop(numbers.CTX, None)
+    base.pop(retreat.KEY, None)
     # сколько сырья нашлось — решает сервер по таблице глубин (мастер называет только тип)
     delta = loot.roll_loot(base, delta, boss_turn=bosses.killed_in_delta(base, delta))
     offered = dict(delta.get("resources_add") or {})
@@ -168,6 +199,27 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     new_state = state_mod.apply_delta(base, delta)
     new_state = art.apply_transitions(run.state, new_state)
     combat_note = combat_mod.apply(new_state, delta.get("combat"), new_state.get("depth", 1))
+    # режиссёр темпа: было ли в ходе событие (находка, бой, спуск, встреча) — копим затишье
+    from ..game import pacing
+    pacing.record(run.state, new_state, delta, offered)
+    killed = new_state.pop("_killed", None) or []
+    spared = new_state.pop("_spared", None) or []
+    # добыча забега: найденное мастером (gold > 0) и кошели павших — всё это при выходе уйдёт в казну
+    try:
+        found = max(0, int(delta.get("gold", 0) or 0))
+    except (TypeError, ValueError):
+        found = 0
+    coins = campaign.scale_gold(new_state, numbers.kill_gold(killed, new_state.get("depth", 1)))
+    if coins:
+        new_state["gold"] = int(new_state.get("gold", 0) or 0) + coins
+        found += coins
+    if numbers.FOUND in new_state or found:
+        new_state[numbers.FOUND] = int(new_state.get(numbers.FOUND) or 0) + found
+    gained = numbers.turn_xp(run.state, new_state, rolls, killed, spared=spared)
+    new_state["max_depth"] = max(int(run.state.get("max_depth") or run.state.get("depth") or 1),
+                                 int(new_state.get("depth", 1) or 1))
+    if gained:
+        new_state = state_mod.apply_delta(new_state, {"xp": gained})
     # карта яруса: где побывал и куда ходил — пишет сервер, мастер ничего нового не делает
     from ..game import mapper
     mapper.record(run.state, new_state, player_input, result.get("scene_art"))
@@ -176,7 +228,10 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         pack_after = (new_state.get("backpack") or {}).get("res") or {}
         loot_note = loot.pack_note(pack_before, pack_after, offered)
         loot.leave_on_floor(new_state, pack_before, pack_after, offered)
-    for note in (loot_note, ward_note, combat_note):
+    coin_note = f"🪙 С павших: +{coins} зол." if coins else ""
+    quests.record(run.state, new_state, rolls)
+    quest_note = quests.complete(new_state, quest_name) if quest_name else ""
+    for note in (retreat_note, loot_note, ward_note, combat_note, coin_note, quest_note):
         if note:
             result["narration"] = result.get("narration", "").rstrip() + "\n\n" + note
     if new_state.get("level", 1) > level_before:
@@ -190,12 +245,17 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
 
     # Очко судьбы: один раз за забег смертельный исход превращается в чудом-выжил с 1 HP
     if game_over and new_state.get("fate", 0) > 0:
-        new_state["fate"] = 0
+        new_state["fate"] = int(new_state["fate"]) - 1
         new_state["hp"] = 1
         game_over = False
         result["narration"] = (result.get("narration", "").rstrip() +
             "\n\nТьма уже тянет к тебе пальцы — но судьба вцепляется в ворот и выдёргивает "
-            "обратно. Ты жив. Едва. Второго чуда не будет.")
+            "обратно. Ты жив. Едва. " + ("Зубец короны ещё холоден: одно чудо осталось." if new_state["fate"] > 0
+                                          else "Второго чуда не будет."))
+        # мастер мог уже предложить «начать заново» — герой жив, такие кнопки неуместны
+        result["suggested_actions"] = [a for a in result.get("suggested_actions") or []
+                                       if not _RESTART.search(str(a))] or [
+            "Отползти в укрытие и перевести дух", "Выпить зелье, если есть", "Отступать к выходу"]
 
     # Свиток последнего вздоха: серверная гарантия, срабатывает после судьбы
     from ..game.magic import LASTBREATH_NAME
@@ -251,27 +311,34 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         run.status = "extracted"
         user = run.user
         user.total_runs += 1
-        user.deepest_level = max(user.deepest_level, new_state.get("depth", 1))
+        user.deepest_level = max(user.deepest_level or 0, _deepest(new_state))
         user.best_gold = max(user.best_gold, new_state.get("gold", 0))
         # лут уезжает в вечный город
         city = _get_or_create_city(db, user)
         cres = dict(city.resources or {})
         hauled = (new_state.get("backpack") or {}).get("res", {}) or {}
+        # опыт за вынесенное: живым дойти до света с добычей — главное умение искателя
+        new_state = state_mod.apply_delta(new_state, {"xp": numbers.turn_xp(
+            new_state, new_state, [], [], hauled=sum(int(v) for v in hauled.values()), extracted=True)})
         for rid, cnt in hauled.items():
             cres[rid] = cres.get(rid, 0) + int(cnt)
         city.resources = cres
-        # в казну — только добытое: дорожные монеты выдаются на каждый забег и не копятся
-        start_gold = int(new_state.get("start_gold", 30))
-        profit = max(0, int(new_state.get("gold", 0)) - start_gold)
+        # в казну — всё добытое в забеге (сколько донёс); дорожные монеты выдаются на каждый забег
+        profit = numbers.treasury_take(new_state)
         city.gold = (city.gold or 0) + profit
         result["narration"] = (result.get("narration", "").rstrip() +
-            f"\n\n💰 В казну: +{profit} зол." + (f" (дорожные {start_gold} не в счёт)" if start_gold else ""))
-        # выжившие соратники возвращаются в таверну с +1 преданности
+            f"\n\n💰 В казну: +{profit} зол. (добыча забега; дорожные остаются в дорогу)")
+        # выжившие соратники возвращаются в таверну с +1 преданности (и званием — loyalty.py)
+        from ..game import loyalty
         back = []
         for m in new_state.get("party", []):
-            m = dict(m)
-            m["loyalty"] = int(m.get("loyalty", 0)) + 1
-            m["hp"] = m.get("max_hp", m.get("hp", 8))
+            m = loyalty.come_home(m)
+            if m["rank"] != loyalty.rank(m["loyalty"] - 1):
+                result["narration"] = (result.get("narration", "").rstrip() +
+                    f"\n\n🤝 {m.get('name')} теперь {m['rank']}: {m['max_hp']} здоровья"
+                    + (" и прикроет тебя собой от смертельного удара." if m["rank"] == "побратим" else ", бьёт крепче."))
+            m, quest_reward = quests.come_home(new_state, m)
+            result["narration"] = result.get("narration", "").rstrip() + quest_reward
             back.append(m)
         city.companions = (list(city.companions or []) + back)
         # сюжетные флаги, пережившие подземелье
@@ -288,8 +355,17 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
             result["narration"] = (result.get("narration", "").rstrip() +
                 f"\n\n☠ Голова хозяина {get_dungeon(dungeon_id)['name']} выставлена на площади. "
                 f"Город помнит: {heads} из {len(bosses.BOSSES)}.")
-        if user.total_runs >= 2:
-            cflags.setdefault("barman_dead", True)  # старик не дождался третьей ходки
+            boon = campaign.BOONS[dungeon_id]
+            if not campaign.cycle(cflags):  # в Новой ночи дары уже есть
+                result["narration"] += f" Дар городу — «{boon['name']}»: {boon['desc']}."
+            if heads == len(bosses.BOSSES):
+                result["narration"] += "\n\n♛ Все три пастыря тьмы мертвы. Город ждёт коронации в Тронном зале."
+        if user.total_runs >= 2 and not cflags.get("barman_dead"):
+            # Б-9: смерть Одо — сцена, а не скрытый таймер; таверна переходит к подмастерью
+            cflags["barman_dead"] = True
+            result["narration"] = (result.get("narration", "").rstrip() +
+                "\n\n🕯 В таверне тихо. Старый Одо не дождался тебя: умер за стойкой, с тряпкой в руке. "
+                "Подмастерье Пип теперь хозяин — и хочет расширить зал (Таверна ур. 2 открыта).")
         city.flags = cflags
         _finish_seeker(db, run, died=False, final_state=new_state)
 
@@ -298,7 +374,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         run.death_cause = result.get("death_cause") or "Погиб в глубинах Кар-Морда"
         user = run.user
         user.total_runs += 1
-        user.deepest_level = max(user.deepest_level, new_state.get("depth", 1))
+        user.deepest_level = max(user.deepest_level or 0, _deepest(new_state))
         user.best_gold = max(user.best_gold, new_state.get("gold", 0))
         _finish_seeker(db, run, died=True, final_state=new_state)
         # соратники, бывшие с искателем, сгинули вместе с ним
@@ -336,7 +412,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     })
     if extracted:
         payload["hauled"] = (new_state.get("backpack") or {}).get("res", {})
-        payload["gold_profit"] = max(0, int(new_state.get("gold", 0)) - int(new_state.get("start_gold", 30)))
+        payload["gold_profit"] = numbers.treasury_take(new_state)
         payload["trophy"] = trophy
         payload["city"] = _city_payload(_get_or_create_city(db, run.user))
     return payload
@@ -470,6 +546,7 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
     char["world"] = {"dwarf_saved": bool(cflags.get("dwarf_saved")),
                      "mage_saved": bool(cflags.get("mage_saved")),
                      "bosses_defeated": bosses.defeated(cflags)}
+    campaign.apply_start(char, cflags)
     seeker.status = "in_run"
     # с искателем идут выбранные соратники (по умолчанию — все); остальные ждут в таверне
     pool = list(city.companions or [])
@@ -479,6 +556,7 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
         want = set(body.companions)
         going = [c for c in pool if c.get("name") in want]
     char["party"] = [dict(c) for c in going]
+    char[quests.KEY] = quests.start(char["party"], body.dungeon)
     city.companions = [c for c in pool if c not in going]
 
     run = Run(user_id=user.id, seeker_id=seeker.id, state=char, dungeon=body.dungeon)
@@ -534,7 +612,12 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
     early = _early_exit_note(st, run.turn_count, player_text)
     if early:
         player_text = player_text + early
-    player_text += torch.master_note(run.turn_count)
+    player_text += torch.master_note(run.turn_count, st)
+    from ..game import pacing, retreat
+    player_text += pacing.director_note(st, body.text.strip())
+    # бегство из боя: проверку ЛОВ бросает сервер до мастера, исход обязателен для него
+    retreat_note, retreat_roll = retreat.attempt(st, body.text.strip())
+    player_text += retreat_note
     recent = [_TurnView(t) for t in recent]
     _release(db)
     try:
@@ -548,6 +631,8 @@ def make_turn(run_id: int, body: TurnIn, player=Depends(get_player), db: Session
         raise HTTPException(409, "Этот забег уже окончен.")
     if early:
         result["extracted"] = False  # путь перекрыт — уйти в этот ход нельзя
+    if retreat_roll:
+        result["rolls"] = [retreat_roll] + list(result.get("rolls") or [])
     run.state = st  # броски могли пометить флаги (эхо-раковина, засада) — они часть хода
     return _apply_gm_result(db, run, body.text.strip(), result, forced_exit=last_light)
 

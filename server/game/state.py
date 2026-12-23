@@ -42,7 +42,9 @@ def apply_delta(state: dict, delta: dict) -> dict:
         while state["xp"] >= state["level"] * 100:
             state["xp"] -= state["level"] * 100
             state["level"] += 1
-            state["max_hp"] += 4
+            from .rules import level_hp
+            gain = level_hp(state)  # Б-6: по кубику хитов класса — воин крепнет быстрее мага
+            state["max_hp"] += gain
             state["hp"] = state["max_hp"]  # level-up heals — a small mercy
             state["stat_points"] = int(state.get("stat_points", 0)) + 1
             if state["level"] % 2 == 0:
