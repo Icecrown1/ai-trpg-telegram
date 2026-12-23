@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "io.github.icecrown1.thelastking"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // номер сборки и версию для магазина задаёт CI (release.yml); у отладочной — 1
+        versionCode((System.getenv("TLK_VERSION_CODE") ?: "1").toInteger())
+        versionName(System.getenv("TLK_VERSION_NAME") ?: "1.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +23,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // ключ загрузки Google Play: файл и пароль приходят из секретов CI, в репозитории их нет
+    def uploadKey = System.getenv("TLK_KEYSTORE_FILE")
+    signingConfigs {
+        if (uploadKey) {
+            release {
+                storeFile file(uploadKey)
+                storeType "pkcs12"
+                storePassword System.getenv("TLK_KEYSTORE_PASSWORD")
+                keyAlias "upload"
+                keyPassword System.getenv("TLK_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (uploadKey) signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
