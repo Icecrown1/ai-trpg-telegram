@@ -5,7 +5,33 @@ import Expedition from './Expedition.jsx'
 
 const B_ORDER = ['tavern', 'throne', 'forge', 'mage_tower']
 
-export default function CityScreen({ city, user, dungeons, busy, error, onSend, onNewSeeker, onBuild, onHire, onCraft, onEnchant, onDaily, isAdmin, onAdmin, tutorial, onDemolish, onChest, onRefine }) {
+/* Кампания: дары за головы, корона, Новая ночь */
+function CrownPanel({ camp, busy, onCrown, onNewNight, onChronicle }) {
+  return (
+    <div className="panel" id="crown">
+      <span className="panel-title">{camp.cycle > 0 ? `Корона · Новая ночь ${camp.cycle}` : 'Корона'}</span>
+      <p className="muted" style={{ marginTop: 0 }}>
+        {camp.crowned ? 'Ты коронован. Город спит спокойно, пока ты сам не позовёшь тьму обратно.'
+          : camp.can_crown ? 'Три головы на площади. Пип ждёт у Тронного зала с короной.'
+          : `До коронации не хватает: ${camp.missing.join(', ')}.`}
+      </p>
+      {camp.boons.map((b) => (
+        <p key={b.dungeon} className={`boon${b.active ? ' on' : ''}`}>
+          {b.active ? '☠' : '☐'} {b.name}: {b.desc}
+        </p>
+      ))}
+      {camp.can_crown && <button className="primary" disabled={busy} onClick={onCrown}>♛ КОРОНОВАТЬСЯ</button>}
+      {camp.crowned && (
+        <div className="actions">
+          <button disabled={busy} onClick={onChronicle}>▸ Летопись</button>
+          <button className="primary" disabled={busy} onClick={onNewNight}>▸ НОВАЯ НОЧЬ</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function CityScreen({ city, user, dungeons, busy, error, onSend, onNewSeeker, onBuild, onHire, onCraft, onEnchant, onDaily, isAdmin, onAdmin, onCrown, onNewNight, onChronicle, tutorial, onDemolish, onChest, onRefine }) {
   const [packing, setPacking] = useState(false)
   const [tab, setTab] = useState('city')
   const ruins = city.ruins || []
@@ -132,6 +158,12 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
                 {c.name} · {c.cls_name} · ❤{c.hp}/{c.max_hp} · верность {c.loyalty}{c.rank && c.rank !== 'наёмник' ? ` · ${c.rank}` : ''}
               </span>
             ))}
+            {comps.filter((c) => c.quest).map((c) => (
+              <p key={`q-${c.name}`} className={`boon${c.quest.done ? '' : ' on'}`}>
+                🤝 {c.name}, «{c.quest.title}»: {c.quest.done ? 'дело закрыто.'
+                  : `${c.quest.goal}. Возьми с собой: ${c.quest.dungeon_name}, глубина ${c.quest.depth}.`}
+              </p>
+            ))}
             {comps.length > 0 && (
               <p className="muted" style={{ marginTop: 6 }}>Дружина пойдёт со следующим искателем.</p>
             )}
@@ -244,6 +276,11 @@ export default function CityScreen({ city, user, dungeons, busy, error, onSend, 
             ))}
           </div>
         </div>
+      )}
+
+      {!tutorial && city.campaign && (
+        <CrownPanel camp={city.campaign} busy={busy}
+          onCrown={onCrown} onNewNight={onNewNight} onChronicle={onChronicle} />
       )}
 
       {city.daily && (

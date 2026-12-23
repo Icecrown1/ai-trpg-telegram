@@ -22,7 +22,12 @@ def rank(loyalty) -> str:
     return next(name for need, name in RANKS if n >= need)
 
 
+QUEST_HP, QUEST_ALLOWANCE = 6, 14  # закрыт личный квест (quests.py)
+
+
 def allowance(member: dict) -> int:
+    if member.get("quest_done"):
+        return QUEST_ALLOWANCE
     return ALLY_ALLOWANCE[rank(member.get("loyalty"))]
 
 

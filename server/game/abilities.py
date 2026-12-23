@@ -226,4 +226,5 @@ def sneak_dice(state: dict) -> str:
 
 
 def crit_from(state: dict) -> int:
-    return 14 if state.get("class") == "archer" else 16
+    from .artifacts import black_coal
+    return (14 if state.get("class") == "archer" else 16) - (2 if black_coal(state) else 0)

@@ -76,9 +76,45 @@ ARTIFACTS = {
                 "в мерцающей призрачной кольчуге",
         "enforced": True,
     },
+    # --- только в Новой ночи (campaign.py): в первом правлении сервер их не выдаёт ---
+    "crown_shard": {
+        "name": "Зубец павшей короны",
+        "desc": "Король не успел умереть дважды. Ты успеешь: ещё одно очко судьбы в каждом походе.",
+        "rule": "сервер сам даёт второе очко судьбы (поле «очко судьбы»); опиши холод зубца у сердца",
+        "enforced": True, "night": True,
+    },
+    "black_coal": {
+        "name": "Уголь чёрного кадила",
+        "desc": "Твои криты чаще: на 2 раньше на кубике. Но и по тебе бьют точнее: +1 к атакам врагов.",
+        "rule": "сервер сам сдвигает криты и добавляет врагам +1; обыгрывай тление под кожей",
+        "enforced": True, "night": True,
+    },
+    "hunt_horn": {
+        "name": "Рог королевской охоты",
+        "desc": "Соратники бьются злее: до +4 урона за ход от каждого. Но тихо подкрасться с рогом не выйдет.",
+        "rule": "сервер поднимает урон соратников сам (combat.enemy_hp до +4 за каждого); проверки "
+                "скрытности и засады — с modifier -2",
+        "enforced": True, "night": True,
+    },
 }
 
 GHOST_MAIL_WARD = 3
+HORN_BONUS = 4
+
+
+def night_catalog(state: dict) -> dict:
+    """Артефакты Новой ночи для мастера: в первом правлении их нет."""
+    if int(state.get("cycle", 0) or 0) < 1:
+        return {}
+    return {a["name"]: f"{a['desc']} Как вести: {a['rule']}" for a in ARTIFACTS.values() if a.get("night")}
+
+
+def black_coal(state: dict) -> bool:
+    return "black_coal" in owned(state)
+
+
+def horn_bonus(state: dict) -> int:
+    return HORN_BONUS if "hunt_horn" in owned(state) else 0
 
 BY_NAME = {a["name"]: aid for aid, a in ARTIFACTS.items()}
 
@@ -121,6 +157,11 @@ def apply_transitions(old: dict, new: dict) -> dict:
     """Артефакт появился или пропал за ход — сразу меняем максимум HP и рюкзак."""
     before, after = owned(old), owned(new)
     gained, lost = after - before, before - after
+    if int(new.get("cycle", 0) or 0) < 1:  # трофеи Новой ночи в первом правлении не находят
+        early = {a for a in gained if ARTIFACTS[a].get("night")}
+        names = {ARTIFACTS[a]["name"] for a in early}
+        new["inventory"] = [i for i in new.get("inventory") or [] if i not in names]
+        gained -= early
     # лимит артефактов на забег: лишние из дельты мастера не оседают
     flags = new.setdefault("flags", {})
     found = int(flags.get("artifacts_found", 0) or 0)
@@ -131,6 +172,9 @@ def apply_transitions(old: dict, new: dict) -> dict:
     gained = set(allowed)
     if gained:
         flags["artifacts_found"] = found + len(gained)
+    if "crown_shard" in gained and not flags.get("shard_fate"):  # один раз за забег
+        flags["shard_fate"] = True
+        new["fate"] = int(new.get("fate", 0) or 0) + 1
     if "ghost_mail" in gained:
         new["ward"] = int(new.get("ward", 0) or 0) + GHOST_MAIL_WARD
     if "stone_heart" in gained:

@@ -190,7 +190,9 @@ def settle_enemies(state: dict, delta: dict, rolls: list) -> dict:
     told = {k: v for k, v in (cd.get("enemy_hp") or {}).items()} if isinstance(cd.get("enemy_hp"), dict) else {}
     dealt = _dmg(rolls, ("player",)) + _dmg(rolls, (None,))
     from .loyalty import allowance
-    cap = dealt + sum(allowance(m) for m in state.get("party") or [] if int(m.get("hp", 0) or 0) > 0)
+    from .artifacts import horn_bonus
+    cap = dealt + sum(allowance(m) + horn_bonus(state) for m in state.get("party") or []
+                      if int(m.get("hp", 0) or 0) > 0)
     killed = {r.get("target") for r in rolls or [] if r.get("instant_kill")}
     order = list(combat.get("order") or []) + list(cd.get("start") or [])
     foes = {e.get("name"): e for e in order if e.get("side", "enemy") == "enemy"}
@@ -279,7 +281,8 @@ def settle_gold(state: dict, delta: dict, boss_turn: bool = False) -> dict:
     if d.get("inventory_remove"):  # сбыл вещь — цена мастера, но с потолком
         d["gold"] = min(told, SALE_CAP + 5 * depth)
         return d
-    d["gold"] = roll_spec(gold_spec(depth))["total"]  # клад босса сервер добавит сам (kill_gold)
+    from .campaign import scale_gold
+    d["gold"] = scale_gold(state, roll_spec(gold_spec(depth))["total"])  # клад босса добавит kill_gold
     return d
 
 
