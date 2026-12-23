@@ -19,7 +19,7 @@ def _mod(score) -> int:
     return (int(score or 10) - 10) // 2
 
 
-def _enemy_entry(raw: dict, depth: int):
+def _enemy_entry(raw: dict, cycle: int = 0):
     if not isinstance(raw, dict) or not str(raw.get("name") or "").strip():
         return None
     foe = _bestiary.get(raw.get("id")) if raw.get("id") else None
@@ -27,7 +27,8 @@ def _enemy_entry(raw: dict, depth: int):
         hp = int(raw.get("hp") or (foe or {}).get("hp") or 6)
     except (TypeError, ValueError):
         hp = 6
-    hp = max(1, min(80, hp))
+    from .campaign import foe_hp
+    hp = foe_hp(max(1, min(80, hp)), cycle)  # Новая ночь: твари матёрее
     bonus = int((foe or {}).get("atk", 2)) // 2
     roll = _d20()
     return {"name": str(raw["name"]).strip()[:32], "side": "enemy", "id": raw.get("id"),
@@ -70,7 +71,7 @@ def apply(state: dict, cdelta, depth: int = 1) -> str:
     notes = []
     combat = state.get("combat")
     if isinstance(cdelta, dict) and isinstance(cdelta.get("start"), list) and cdelta["start"]:
-        foes = [e for e in (_enemy_entry(r, depth) for r in cdelta["start"][:8]) if e]
+        foes = [e for e in (_enemy_entry(r, state.get("cycle")) for r in cdelta["start"][:8]) if e]
         for f in foes:  # босс вступил в бой — его победу можно будет засчитать (см. bosses.py)
             if (_bestiary.get(f.get("id")) or {}).get("boss"):
                 state.setdefault("flags", {})["boss_engaged"] = f["id"]

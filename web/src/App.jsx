@@ -4,6 +4,7 @@ import { initNative, keepAwake, useBack } from './platform.js'
 import CharacterCreate from './components/CharacterCreate.jsx'
 import CityScreen from './components/CityScreen.jsx'
 import PrologueScreen from './components/PrologueScreen.jsx'
+import EpilogueScreen from './components/EpilogueScreen.jsx'
 import TitleScreen from './components/TitleScreen.jsx'
 import GameScreen from './components/GameScreen.jsx'
 import DeathScreen, { ExtractScreen } from './components/DeathScreen.jsx'
@@ -179,6 +180,22 @@ export default function App() {
     finally { setBusy(false) }
   }
 
+  const [epilogue, setEpilogue] = useState(null)  // null | 'scene' | 'chronicle'
+  const handleCrown = async () => {
+    setBusy(true); setError('')
+    try { setCity(await api.crown()); setEpilogue('scene'); haptic('heavy'); refreshCity() }
+    catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  const handleNewNight = async () => {
+    if (!confirm('Начать Новую ночь? Хозяева подземелий восстанут, враги станут крепче. Город, искатели и дары останутся.')) return
+    setBusy(true); setError('')
+    try { setCity(await api.newNight()); refreshCity() }
+    catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
   const handleDaily = async () => {
     setBusy(true); setError('')
     try { setCity(await api.dailyClaim()) }
@@ -264,10 +281,14 @@ export default function App() {
     )
   } else if (!run && !creating && prologueActive && tavernBuilt) {
     screen = <PrologueScreen busy={busy} part={2} onDone={handlePrologueDone} />
+  } else if (!run && epilogue && city?.campaign?.chronicle) {
+    screen = <EpilogueScreen chronicle={city.campaign.chronicle} cycle={city.campaign.cycle}
+      skipScene={epilogue === 'chronicle'} onClose={() => setEpilogue(null)} />
   } else if (!run && !creating) {
     screen = city ? (
       <CityScreen city={city} user={user} dungeons={meta?.dungeons} busy={busy} error={error}
         isAdmin={isAdmin} onAdmin={handleAdmin}
+        onCrown={handleCrown} onNewNight={handleNewNight} onChronicle={() => setEpilogue('chronicle')}
         onSend={handleSendSeeker} onChest={handleChest} onRefine={handleRefine}
         onNewSeeker={(d, party) => { setDungeon(d); setPendingParty(party ?? null); setCreating(true); setError('') }}
         onBuild={handleBuild} onHire={handleHire} onCraft={handleCraft}

@@ -7,13 +7,13 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import User, City, Seeker
+from ..models import User, City, Seeker, Run
 from ..auth import get_player
 from ..game.buildings import BUILDING_DEFS, seeker_slots, companion_slots
 from ..game.gear import GEAR, SLOTS as GEAR_SLOTS
 from ..game.magic import MAGIC
 from ..game.resources import RESOURCES, res_brief, RECIPES, cost_list
-from ..game import rules
+from ..game import rules, bosses, campaign, loyalty, quests
 
 router = APIRouter(prefix="/api/city", tags=["city"])
 
@@ -205,7 +205,7 @@ def city_payload(db: Session, city: City, user: User) -> dict:
         "resources": city.resources or {},
         "resources_named": res_brief(city.resources or {}),
         "resource_names": {k: v["name"] for k, v in RESOURCES.items()},
-        "companions": city.companions or [],
+        "companions": [{**c, "quest": quests.city_view(c)} for c in city.companions or []],
         "companion_slots": companion_slots(city.buildings),
         "seekers": [_seeker_view(s) for s in seekers],
         "recipes": recipes,
@@ -213,8 +213,60 @@ def city_payload(db: Session, city: City, user: User) -> dict:
         "gear_slots": {k: v for k, v in GEAR_SLOTS.items()},
         "seeker_slots": seeker_slots(city.buildings),
         "flags": city.flags or {},
-        "trophies": __import__("server.game.bosses", fromlist=["trophies"]).trophies(city.flags or {}),
+        "trophies": bosses.trophies(city.flags or {}),
+        "campaign": {**campaign.status(city.flags, city.buildings),
+                     "chronicle": _chronicle(db, city, user) if (city.flags or {}).get("crowned") else None},
     }
+
+
+def _chronicle(db: Session, city: City, user: User) -> dict:
+    """Летопись правления для титров: кто дошёл, кто остался внизу."""
+    seekers = db.query(Seeker).filter(Seeker.user_id == user.id).order_by(Seeker.id).all()
+    return {
+        "runs": user.total_runs or 0, "deepest": user.deepest_level or 0,
+        "bosses": [t["boss"] for t in bosses.trophies(city.flags or {})],
+        "fallen": [{"name": s.name, "cls_name": rules.CLASSES[s.cls]["name"], "level": s.level}
+                   for s in seekers if s.status == "dead"],
+        "living": [{"name": s.name, "cls_name": rules.CLASSES[s.cls]["name"], "level": s.level}
+                   for s in seekers if s.status != "dead"],
+        "companions": [{"name": c.get("name"), "rank": loyalty.rank(c.get("loyalty"))}
+                       for c in city.companions or []],
+    }
+
+
+def _throne_step(db: Session, player: dict) -> tuple:
+    """Игрок и город для решений трона. Пока искатель внизу, корону не трогаем."""
+    user = db.query(User).filter(User.tg_id == player["id"]).first()
+    if not user:
+        raise HTTPException(404, "Сначала зайди в игру")
+    if db.query(Run).filter(Run.user_id == user.id, Run.status == "active").first():
+        raise HTTPException(409, "Искатель ещё в подземелье. Дождись его.")
+    return user, get_or_create_city(db, user)
+
+
+@router.post("/crown")
+def crown(player=Depends(get_player), db: Session = Depends(get_db)):
+    """Коронация: три головы на площади и Тронный зал."""
+    user, city = _throne_step(db, player)
+    st = campaign.status(city.flags, city.buildings)
+    if st["crowned"]:
+        raise HTTPException(409, "Корона уже на тебе")
+    if not st["can_crown"]:
+        raise HTTPException(409, "Для коронации не хватает: " + ", ".join(st["missing"]))
+    city.flags = campaign.crown(city.flags)
+    db.commit()
+    return city_payload(db, city, user)
+
+
+@router.post("/new_night")
+def new_night(player=Depends(get_player), db: Session = Depends(get_db)):
+    """Новая игра+: хозяева восстают, город и люди остаются."""
+    user, city = _throne_step(db, player)
+    if not (city.flags or {}).get("crowned"):
+        raise HTTPException(409, "Сначала — коронация")
+    city.flags = campaign.new_night(city.flags)
+    db.commit()
+    return city_payload(db, city, user)
 
 
 @router.get("")

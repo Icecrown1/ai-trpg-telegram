@@ -19,7 +19,8 @@ from .resources import res_brief, backpack_load, stack_of
 from .gear import defense, describe as _describe, SLOTS as _GEAR_SLOTS
 from .combat import brief as _combat_brief
 from .talents import TALENTS, stat_check_bonus, attack_bonus as talent_attack_bonus
-from .artifacts import ARTIFACTS as _ART, owned as _owned_art
+from .artifacts import ARTIFACTS as _ART, owned as _owned_art, black_coal as _black_coal, night_catalog
+from . import campaign as _campaign, quests as _quests
 from . import bestiary as _bestiary
 from . import art_tags as _art_tags
 
@@ -214,12 +215,14 @@ def _exec_roll(args: dict, state: dict) -> dict:
         stat_mod = 0          # характеристики игрока не помогают врагу попасть
         foe = _bestiary.get(args.get("attacker"))
         if foe:
-            weapon_mod = int(foe["atk"])  # бонус атаки существа из бестиария
-            reason = f"{reason} [{foe['name']}, атака +{foe['atk']}]"
+            # бонус из бестиария + Новая ночь + уголь чёрного кадила
+            weapon_mod = int(foe["atk"]) + _campaign.foe_atk_bonus(state) + (1 if _black_coal(state) else 0)
+            reason = f"{reason} [{foe['name']}, атака +{weapon_mod}]"
     elif kind == "player_attack":
         foe = _bestiary.get(args.get("target"))
         if foe:
-            dc = int(foe["ac"]) + _bestiary.depth_bonus(state.get("depth", 1), foe)
+            dc = (int(foe["ac"]) + _bestiary.depth_bonus(state.get("depth", 1), foe)
+                  + _campaign.foe_ac_bonus(state))
             reason = f"{reason} [{foe['name']}, КД {dc}]"
         weapon = (state.get("equipment") or {}).get("weapon") or {}
         weapon_mod = int(weapon.get("atk", 0)) + talent_attack_bonus(state.get("talents"))
@@ -411,6 +414,9 @@ def _state_brief(state: dict) -> str:
                 {"название": _ART[a]["name"], "правило": _ART[a]["rule"]}
                 for a in sorted(_owned_art(state))
             ],
+            **({"правление": _campaign.master_brief(state), "артефакты Новой ночи": night_catalog(state)}
+               if _campaign.cycle(state) else {}),
+            "личные квесты": _quests.brief(state),
             "локация": state["location"], "ярус": state["depth"],
             "сцена": state.get("scene", {}),
             "партия": [

@@ -96,7 +96,7 @@ def seeker_to_state(seeker, dungeon: dict, name_override=None) -> dict:
     eq, bag, inv0 = normalize_loadout(seeker.equipment or {}, getattr(seeker, "gear_bag", None) or [], inv0)
     from .talents import capacity_bonus
     talents = list(seeker.talents or [])
-    from .artifacts import capacity_penalty
+    from .artifacts import ARTIFACTS, capacity_penalty
     pack_bonus = (int((eq.get("pack") or {}).get("capacity", 0)) + capacity_bonus(talents)
                   - capacity_penalty(seeker.inventory))
     return _with_abilities({
@@ -111,8 +111,10 @@ def seeker_to_state(seeker, dungeon: dict, name_override=None) -> dict:
         # призрачный доспех заново дарит синие сердца в начале каждого забега
         "ward": 3 if "Призрачный доспех" in inv0 else 0,
         "spells": list(c.get("spells", [])),
-        "location": dungeon["start_location"], "depth": 1, "flags": {},
-        "fate": 1,
+        "location": dungeon["start_location"], "depth": 1,
+        "flags": {"shard_fate": True} if ARTIFACTS["crown_shard"]["name"] in inv0 else {},
+        # зубец павшей короны дарит второе очко судьбы в каждом походе
+        "fate": 2 if ARTIFACTS["crown_shard"]["name"] in inv0 else 1,
         "backpack": {"capacity": BACKPACK_CAPACITY_DEFAULT + pack_bonus, "res": {}},
         "equipment": eq,
         "talents": talents,

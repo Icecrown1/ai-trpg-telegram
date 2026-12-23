@@ -9,7 +9,7 @@ from ..models import User, Run, Turn, City, Seeker
 from ..auth import get_player
 from ..config import (MAX_TURNS_PER_RUN, CONTEXT_RECENT_TURNS, SUMMARIZE_EVERY,
                       RUNS_PER_WINDOW, RUN_WINDOW_HOURS)
-from ..game import rules, state as state_mod, master, torch, bosses
+from ..game import rules, state as state_mod, master, torch, bosses, campaign, quests
 from ..game.dungeons import DUNGEONS, get_dungeon, DEFAULT_DUNGEON
 
 router = APIRouter(prefix="/api", tags=["game"])
@@ -169,6 +169,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
     from ..game.resources import reroute_materials
     from ..game import loot
     delta = reroute_materials(result.get("state_delta") or {})
+    delta, quest_name = quests.settle(run.state, delta, result.get("rolls") or [])
     # честные числа: урон по броскам, золото по таблице глубины, опыт за исходы — всё сервер
     from ..game import numbers
     rolls = result.get("rolls") or []
@@ -208,7 +209,7 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         found = max(0, int(delta.get("gold", 0) or 0))
     except (TypeError, ValueError):
         found = 0
-    coins = numbers.kill_gold(killed, new_state.get("depth", 1))
+    coins = campaign.scale_gold(new_state, numbers.kill_gold(killed, new_state.get("depth", 1)))
     if coins:
         new_state["gold"] = int(new_state.get("gold", 0) or 0) + coins
         found += coins
@@ -228,7 +229,9 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
         loot_note = loot.pack_note(pack_before, pack_after, offered)
         loot.leave_on_floor(new_state, pack_before, pack_after, offered)
     coin_note = f"🪙 С павших: +{coins} зол." if coins else ""
-    for note in (retreat_note, loot_note, ward_note, combat_note, coin_note):
+    quests.record(run.state, new_state, rolls)
+    quest_note = quests.complete(new_state, quest_name) if quest_name else ""
+    for note in (retreat_note, loot_note, ward_note, combat_note, coin_note, quest_note):
         if note:
             result["narration"] = result.get("narration", "").rstrip() + "\n\n" + note
     if new_state.get("level", 1) > level_before:
@@ -242,12 +245,13 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
 
     # Очко судьбы: один раз за забег смертельный исход превращается в чудом-выжил с 1 HP
     if game_over and new_state.get("fate", 0) > 0:
-        new_state["fate"] = 0
+        new_state["fate"] = int(new_state["fate"]) - 1
         new_state["hp"] = 1
         game_over = False
         result["narration"] = (result.get("narration", "").rstrip() +
             "\n\nТьма уже тянет к тебе пальцы — но судьба вцепляется в ворот и выдёргивает "
-            "обратно. Ты жив. Едва. Второго чуда не будет.")
+            "обратно. Ты жив. Едва. " + ("Зубец короны ещё холоден: одно чудо осталось." if new_state["fate"] > 0
+                                          else "Второго чуда не будет."))
         # мастер мог уже предложить «начать заново» — герой жив, такие кнопки неуместны
         result["suggested_actions"] = [a for a in result.get("suggested_actions") or []
                                        if not _RESTART.search(str(a))] or [
@@ -333,6 +337,8 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
                 result["narration"] = (result.get("narration", "").rstrip() +
                     f"\n\n🤝 {m.get('name')} теперь {m['rank']}: {m['max_hp']} здоровья"
                     + (" и прикроет тебя собой от смертельного удара." if m["rank"] == "побратим" else ", бьёт крепче."))
+            m, quest_reward = quests.come_home(new_state, m)
+            result["narration"] = result.get("narration", "").rstrip() + quest_reward
             back.append(m)
         city.companions = (list(city.companions or []) + back)
         # сюжетные флаги, пережившие подземелье
@@ -349,6 +355,11 @@ def _apply_gm_result(db: Session, run: Run, player_input: str, result: dict,
             result["narration"] = (result.get("narration", "").rstrip() +
                 f"\n\n☠ Голова хозяина {get_dungeon(dungeon_id)['name']} выставлена на площади. "
                 f"Город помнит: {heads} из {len(bosses.BOSSES)}.")
+            boon = campaign.BOONS[dungeon_id]
+            if not campaign.cycle(cflags):  # в Новой ночи дары уже есть
+                result["narration"] += f" Дар городу — «{boon['name']}»: {boon['desc']}."
+            if heads == len(bosses.BOSSES):
+                result["narration"] += "\n\n♛ Все три пастыря тьмы мертвы. Город ждёт коронации в Тронном зале."
         if user.total_runs >= 2 and not cflags.get("barman_dead"):
             # Б-9: смерть Одо — сцена, а не скрытый таймер; таверна переходит к подмастерью
             cflags["barman_dead"] = True
@@ -535,6 +546,7 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
     char["world"] = {"dwarf_saved": bool(cflags.get("dwarf_saved")),
                      "mage_saved": bool(cflags.get("mage_saved")),
                      "bosses_defeated": bosses.defeated(cflags)}
+    campaign.apply_start(char, cflags)
     seeker.status = "in_run"
     # с искателем идут выбранные соратники (по умолчанию — все); остальные ждут в таверне
     pool = list(city.companions or [])
@@ -544,6 +556,7 @@ def new_run(body: NewRunIn, player=Depends(get_player), db: Session = Depends(ge
         want = set(body.companions)
         going = [c for c in pool if c.get("name") in want]
     char["party"] = [dict(c) for c in going]
+    char[quests.KEY] = quests.start(char["party"], body.dungeon)
     city.companions = [c for c in pool if c not in going]
 
     run = Run(user_id=user.id, seeker_id=seeker.id, state=char, dungeon=body.dungeon)
